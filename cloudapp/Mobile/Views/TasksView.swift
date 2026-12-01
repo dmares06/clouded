@@ -104,6 +104,7 @@ struct TasksView: View {
                     }
                     if let due = todo.dueDate {
                         Label(due.shortDueLabel, systemImage: "calendar")
+                            .labelStyle(CompactLabelStyle())
                             .foregroundStyle(isOverdue ? CloudTheme.dangerRed : CloudTheme.textSecondary)
                     }
                 }
@@ -134,6 +135,16 @@ private struct CategoryLabelStyle: LabelStyle {
         HStack(spacing: 4) {
             Circle().fill(color).frame(width: 7, height: 7)
             configuration.title.foregroundStyle(CloudTheme.textSecondary)
+        }
+    }
+}
+
+/// Icon and title side by side. Lists otherwise give a Label's icon a wide, fixed column.
+private struct CompactLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 3) {
+            configuration.icon
+            configuration.title
         }
     }
 }

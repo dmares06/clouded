@@ -39,6 +39,13 @@ struct ProgressSnapshot {
 
     var openTaskCount: Int { openTasks.count }
 
+    /// Open tasks due today or overdue, most urgent first.
+    var dueTodayTasks: [TaskRow] {
+        let calendar = Calendar.current
+        let startOfTomorrow = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: date)) ?? date
+        return openTasks.filter { ($0.dueDate ?? .distantFuture) < startOfTomorrow }
+    }
+
     /// Share of today's work done: tasks finished today against those plus what is still due today.
     var todayFraction: Double {
         let total = completedToday + dueTodayOpen
@@ -118,8 +125,8 @@ struct ProgressSnapshot {
         return ProgressSnapshot(
             date: Date(),
             openTasks: [
+                TaskRow(id: UUID(), title: "Book dentist appointment", dueDate: Date().addingTimeInterval(-86_400), colorHex: "#EC407A", isOverdue: true),
                 TaskRow(id: UUID(), title: "Send the client proposal", dueDate: Date(), colorHex: "#5C6BC0", isOverdue: false),
-                TaskRow(id: UUID(), title: "Book dentist appointment", dueDate: nil, colorHex: "#EC407A", isOverdue: false),
                 TaskRow(id: UUID(), title: "Plan weekend groceries", dueDate: nil, colorHex: "#66BB6A", isOverdue: false),
                 TaskRow(id: UUID(), title: "Review landing page copy", dueDate: nil, colorHex: "#AB47BC", isOverdue: false),
             ],

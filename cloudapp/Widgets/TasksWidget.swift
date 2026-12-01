@@ -8,6 +8,7 @@ struct TasksWidget: Widget {
         StaticConfiguration(kind: WidgetKinds.tasks, provider: ProgressProvider()) { entry in
             TasksWidgetView(snapshot: entry.snapshot)
                 .containerBackground(for: .widget) { WidgetStyle.background }
+                .widgetURL(AppDestination.tasks.url)
         }
         .configurationDisplayName("Up Next")
         .description("Check off your next tasks right from the Home Screen.")

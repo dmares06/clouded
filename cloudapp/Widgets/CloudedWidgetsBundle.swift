@@ -7,6 +7,7 @@ struct CloudedWidgetsBundle: WidgetBundle {
         ProgressWidget()
         TasksWidget()
         GoalsWidget()
+        TodayTasksWidget()
         FocusLiveActivity()
     }
 }
