@@ -18,7 +18,7 @@ enum CloudTheme {
     static let dangerRed = adaptive(light: 0xED5C5C, dark: 0xFF7B7B)
 
     /// A color that follows the system appearance on iPhone and stays light on the Mac.
-    private static func adaptive(light: UInt32, dark: UInt32) -> Color {
+    static func adaptive(light: UInt32, dark: UInt32) -> Color {
         #if canImport(UIKit)
         return Color(UIColor { traits in
             UIColor(rgb: traits.userInterfaceStyle == .dark ? dark : light)

@@ -9,8 +9,8 @@ struct FocusLiveActivity: Widget {
         ActivityConfiguration(for: FocusActivityAttributes.self) { context in
             lockScreen(context)
                 .padding()
-                .activityBackgroundTint(CloudTheme.cloudWhite)
-                .activitySystemActionForegroundColor(CloudTheme.accentBlue)
+                .activityBackgroundTint(WidgetStyle.liveActivityTint)
+                .activitySystemActionForegroundColor(WidgetStyle.accent)
         } dynamicIsland: { context in
             DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
@@ -46,7 +46,7 @@ struct FocusLiveActivity: Widget {
         HStack(spacing: 14) {
             Image(systemName: context.state.isBreak ? "cup.and.saucer.fill" : "cloud.fill")
                 .font(.title2)
-                .foregroundStyle(CloudTheme.gradient)
+                .foregroundStyle(WidgetStyle.ringGradient)
             VStack(alignment: .leading, spacing: 2) {
                 Text(context.attributes.focusTitle)
                     .font(.headline)
@@ -60,7 +60,7 @@ struct FocusLiveActivity: Widget {
             countdown(context.state)
                 .font(.system(size: 32, weight: .bold, design: .rounded))
                 .monospacedDigit()
-                .foregroundStyle(CloudTheme.accentBlue)
+                .foregroundStyle(WidgetStyle.accent)
                 .frame(maxWidth: 110, alignment: .trailing)
         }
     }

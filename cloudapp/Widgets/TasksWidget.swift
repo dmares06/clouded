@@ -75,7 +75,7 @@ struct TasksWidgetView: View {
             if let label = row.dueLabel {
                 Text(label)
                     .font(.caption2.weight(.medium))
-                    .foregroundStyle(row.isOverdue ? CloudTheme.dangerRed : CloudTheme.textSecondary)
+                    .foregroundStyle(row.isOverdue ? WidgetStyle.danger : CloudTheme.textSecondary)
             }
         }
     }

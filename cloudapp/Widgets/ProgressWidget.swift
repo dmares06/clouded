@@ -33,7 +33,8 @@ struct ProgressWidgetView: View {
         VStack(alignment: .leading, spacing: 8) {
             Label("Today", systemImage: "cloud.fill")
                 .font(.caption.weight(.bold))
-                .foregroundStyle(CloudTheme.accentBlue)
+                .foregroundStyle(WidgetStyle.accent)
+                .widgetAccentable()
             HStack(spacing: 10) {
                 ZStack {
                     WidgetRing(fraction: snapshot.todayFraction, lineWidth: 9)
@@ -76,7 +77,7 @@ struct ProgressWidgetView: View {
                             .font(.caption2.weight(.semibold))
                             .foregroundStyle(CloudTheme.textPrimary)
                             .lineLimit(1)
-                        ProgressView(value: project.fraction).tint(CloudTheme.accentBlue)
+                        ProgressView(value: project.fraction).tint(WidgetStyle.accent)
                     }
                 } else {
                     Text("\(snapshot.month.tasksCompleted) tasks done this month")
