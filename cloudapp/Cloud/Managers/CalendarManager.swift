@@ -165,3 +165,5 @@ final class CalendarManager: ObservableObject {
         }
     }
 }
+
+extension CalendarManager: CalendarEventWriting {}

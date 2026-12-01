@@ -1,6 +1,6 @@
 import Foundation
 
-struct MonthlyStats: Codable {
+struct MonthlyStats: Codable, Equatable {
     let monthKey: String // "2026-03"
     var tasksCompleted: Int
     var tasksCreated: Int
@@ -54,6 +54,21 @@ struct MonthlyStats: Codable {
                       "July", "August", "September", "October", "November", "December"]
         let year = String(parts[0])
         return monthNum >= 1 && monthNum <= 12 ? "\(months[monthNum]) \(year)" : monthKey
+    }
+
+    /// Field-by-field sum, used to combine the same month from several devices.
+    func adding(_ other: MonthlyStats) -> MonthlyStats {
+        var sum = self
+        sum.tasksCompleted += other.tasksCompleted
+        sum.tasksCreated += other.tasksCreated
+        sum.notesCreated += other.notesCreated
+        sum.projectsCreated += other.projectsCreated
+        sum.brainDumpsRecorded += other.brainDumpsRecorded
+        sum.focusSessionsCompleted += other.focusSessionsCompleted
+        sum.focusMinutes += other.focusMinutes
+        sum.goalsCreated += other.goalsCreated
+        sum.goalsCompleted += other.goalsCompleted
+        return sum
     }
 
     var totalActions: Int {
