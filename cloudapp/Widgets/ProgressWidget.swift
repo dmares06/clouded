@@ -7,6 +7,7 @@ struct ProgressWidget: Widget {
         StaticConfiguration(kind: WidgetKinds.progress, provider: ProgressProvider()) { entry in
             ProgressWidgetView(snapshot: entry.snapshot)
                 .containerBackground(for: .widget) { WidgetStyle.background }
+                .widgetURL(AppDestination.today.url)
         }
         .configurationDisplayName("Progress")
         .description("Tasks done today, goal progress and focus time.")

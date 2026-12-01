@@ -8,6 +8,7 @@ struct GoalsWidget: Widget {
         StaticConfiguration(kind: WidgetKinds.goals, provider: ProgressProvider()) { entry in
             GoalsWidgetView(snapshot: entry.snapshot)
                 .containerBackground(for: .widget) { WidgetStyle.background }
+                .widgetURL(AppDestination.goals.url)
         }
         .configurationDisplayName("Goals")
         .description("How many of your goals you've achieved.")
