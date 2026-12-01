@@ -63,6 +63,9 @@ final class PomodoroTimer: ObservableObject {
     @Published var completedSessions: Int {
         didSet { UserDefaults.standard.set(completedSessions, forKey: "pomo_sessions") }
     }
+    @Published var focusTitle: String {
+        didSet { UserDefaults.standard.set(focusTitle, forKey: "pomo_focus_title") }
+    }
 
     // Callback for stat tracking
     var onFocusSessionCompleted: (() -> Void)?
@@ -88,6 +91,7 @@ final class PomodoroTimer: ObservableObject {
         self.isBreak = defaults.bool(forKey: "pomo_isBreak")
         self.completedSessions = defaults.integer(forKey: "pomo_sessions")
         self.remainingSeconds = savedRemaining > 0 ? savedRemaining : 25 * 60
+        self.focusTitle = defaults.string(forKey: "pomo_focus_title") ?? ""
 
         // Restore running state — account for elapsed time while panel was closed
         let runStartTimestamp = defaults.double(forKey: "pomo_runStart")
@@ -109,6 +113,10 @@ final class PomodoroTimer: ObservableObject {
     var totalDuration: Int { isBreak ? breakDuration : focusDuration }
     var progress: CGFloat { CGFloat(totalDuration - remainingSeconds) / CGFloat(totalDuration) }
     var focusMinutes: Int { completedSessions * 25 }
+    var focusLabel: String {
+        let trimmed = focusTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? "Focus" : trimmed
+    }
 
     var timeString: String {
         let m = remainingSeconds / 60
@@ -143,6 +151,18 @@ final class PomodoroTimer: ObservableObject {
     func reset() {
         pause()
         remainingSeconds = isBreak ? breakDuration : focusDuration
+    }
+
+    func startFocus(on title: String) {
+        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty {
+            focusTitle = trimmed
+        }
+        if isBreak {
+            isBreak = false
+            remainingSeconds = focusDuration
+        }
+        start()
     }
 
     func skip() {

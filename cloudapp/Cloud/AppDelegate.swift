@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import ServiceManagement
 
+@MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let panelManager = PanelManager()
     private var statusItem: NSStatusItem?

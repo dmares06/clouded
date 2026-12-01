@@ -1,40 +1,47 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct NotchPanelView: View {
     @ObservedObject var dataStore: DataStore
     @ObservedObject var calendarManager: CalendarManager
     @ObservedObject var pomodoroTimer: PomodoroTimer
     @ObservedObject var panelManager: PanelManager
+    @ObservedObject var notificationManager: NotificationManager
     var onClose: () -> Void
 
     @State private var brainDumpOpen = false
     @State private var activeTab: PanelTab = .home
     @State private var datePickerTaskID: UUID?
+    @State private var showNewTaskDatePicker = false
+    @State private var newTaskDueDate: Date?
     @State private var showWidgetPicker = false
+    @State private var showProjectsPanel = false
+    @AppStorage("projects_side_panel_enabled") private var projectsPanelEnabled = true
+    @AppStorage("brain_dump_side_panel_enabled") private var brainDumpPanelEnabled = true
 
     enum PanelTab {
-        case home, stats
+        case home, projects, goals, stats
     }
 
     private let brainDumpWidth: CGFloat = 230
     private let brainDumpTabWidth: CGFloat = 26
+    private let projectsPanelWidth: CGFloat = 280
+    private let miniCalendarPanelWidth: CGFloat = 176
 
-    /// Ordered list of enabled notch widgets (preserves canonical order)
-    private var orderedNotchWidgets: [String] {
-        PanelManager.allNotchWidgetKeys.filter { panelManager.isNotchWidgetEnabled($0) }
-    }
-
-    private var showBrainDumpSidebar: Bool {
-        !panelManager.isNotchWidgetEnabled("brainDump")
+    private var showingMiniCalendar: Bool {
+        datePickerTaskID != nil || showNewTaskDatePicker
     }
 
     private var totalWidth: CGFloat {
-        if !showBrainDumpSidebar {
-            return CloudTheme.panelWidth
+        let miniCalendarWidth = showingMiniCalendar ? miniCalendarPanelWidth + 6 : 0
+        let projectsWidth = projectsPanelEnabled && showProjectsPanel ? projectsPanelWidth + 6 : 0
+        let brainDumpSidebarWidth: CGFloat
+        if brainDumpPanelEnabled {
+            brainDumpSidebarWidth = brainDumpOpen ? brainDumpWidth + 1 : brainDumpTabWidth + 6
+        } else {
+            brainDumpSidebarWidth = 0
         }
-        return brainDumpOpen
-            ? CloudTheme.panelWidth + brainDumpWidth + 1
-            : CloudTheme.panelWidth + brainDumpTabWidth + 6
+        return CloudTheme.panelWidth + miniCalendarWidth + projectsWidth + brainDumpSidebarWidth
     }
 
     private var mainContentWidth: CGFloat {
@@ -42,121 +49,67 @@ struct NotchPanelView: View {
     }
 
     var body: some View {
-        HStack(spacing: 0) {
-            // Main content
-            VStack(spacing: 0) {
-                topBar
-                    .padding(.horizontal, 12)
-                    .padding(.top, 10)
-                    .padding(.bottom, 6)
+        ZStack(alignment: .topTrailing) {
+            HStack(spacing: 0) {
+                if showingMiniCalendar {
+                    miniCalendarSidePanel
+                    Spacer().frame(width: 6)
+                }
 
-                Divider().overlay(CloudTheme.borderBlue.opacity(0.4))
+                // Main content
+                VStack(spacing: 0) {
+                    topBar
+                        .padding(.horizontal, 12)
+                        .padding(.top, 16)
+                        .padding(.bottom, 8)
+                        .zIndex(20)
 
-                if activeTab == .stats {
-                    StatsView(dataStore: dataStore, pomodoroTimer: pomodoroTimer)
-                        .padding(12)
-                        .transition(.opacity)
-                } else {
+                    Divider().overlay(CloudTheme.borderBlue.opacity(0.4))
 
-                // Dynamic widget grid
-                GeometryReader { geo in
-                    let pad: CGFloat = 8
-                    let spacing: CGFloat = 6
-                    let availableWidth = geo.size.width - pad * 2
-                    let availableHeight = geo.size.height - pad * 2
-                    let widgets = orderedNotchWidgets
-                    let count = widgets.count
-
-                    if count <= 4 {
-                        // Single row, equal widths
-                        let colWidth = (availableWidth - spacing * CGFloat(max(count - 1, 0))) / CGFloat(max(count, 1))
-                        HStack(spacing: spacing) {
-                            ForEach(widgets, id: \.self) { key in
-                                sectionCard { notchWidgetView(for: key) }
-                                    .frame(width: colWidth, height: availableHeight)
-                                    .transition(.opacity.combined(with: .scale))
-                            }
-                        }
-                        .padding(pad)
+                    if activeTab == .stats {
+                        StatsView(dataStore: dataStore, pomodoroTimer: pomodoroTimer)
+                            .padding(12)
+                            .transition(.opacity)
+                    } else if activeTab == .projects {
+                        ProjectsView(
+                            dataStore: dataStore,
+                            calendarManager: calendarManager,
+                            notificationManager: notificationManager
+                        )
+                            .padding(12)
+                            .transition(.opacity)
+                    } else if activeTab == .goals {
+                        GoalsView(dataStore: dataStore)
+                            .padding(12)
+                            .transition(.opacity)
                     } else {
-                        // Two rows
-                        let topCount = Int(ceil(Double(count) / 2.0))
-                        let topWidgets = Array(widgets.prefix(topCount))
-                        let bottomWidgets = Array(widgets.dropFirst(topCount))
-                        let rowSpacing: CGFloat = 6
-                        let rowHeight = (availableHeight - rowSpacing) / 2
+                        homeContent
+                            .zIndex(0)
+                    } // end home tab
+                }
+                .frame(width: mainContentWidth)
+                .clipped()
 
-                        VStack(spacing: rowSpacing) {
-                            HStack(spacing: spacing) {
-                                let tw = (availableWidth - spacing * CGFloat(max(topWidgets.count - 1, 0))) / CGFloat(max(topWidgets.count, 1))
-                                ForEach(topWidgets, id: \.self) { key in
-                                    sectionCard { notchWidgetView(for: key) }
-                                        .frame(width: tw, height: rowHeight)
-                                        .transition(.opacity.combined(with: .scale))
-                                }
-                            }
-                            HStack(spacing: spacing) {
-                                let bw = (availableWidth - spacing * CGFloat(max(bottomWidgets.count - 1, 0))) / CGFloat(max(bottomWidgets.count, 1))
-                                ForEach(bottomWidgets, id: \.self) { key in
-                                    sectionCard { notchWidgetView(for: key) }
-                                        .frame(width: bw, height: rowHeight)
-                                        .transition(.opacity.combined(with: .scale))
-                                }
-                            }
-                        }
-                        .padding(pad)
+                if projectsPanelEnabled && showProjectsPanel {
+                    Spacer().frame(width: 6)
+                    projectsSidePanel
+                }
+
+                if brainDumpPanelEnabled {
+                    Spacer().frame(width: 6)
+
+                    if brainDumpOpen {
+                        brainDumpPanel
+                    } else {
+                        brainDumpTab
                     }
                 }
-                .animation(CloudTheme.springAnimation, value: orderedNotchWidgets)
-
-                } // end home tab
             }
-            .frame(width: mainContentWidth)
-            .clipped()
+            .frame(width: totalWidth, height: CloudTheme.panelHeight)
+            .background(Color.white)
+            .clipShape(RoundedRectangle(cornerRadius: CloudTheme.cornerRadius))
+            .shadow(color: CloudTheme.panelShadow, radius: 20, x: 0, y: 10)
 
-            // Brain Dump sidebar (hidden when Brain Dump is a notch widget)
-            if showBrainDumpSidebar {
-                Spacer().frame(width: 6)
-
-                if brainDumpOpen {
-                    brainDumpPanel
-                } else {
-                    brainDumpTab
-                }
-            }
-        }
-        .frame(width: totalWidth, height: CloudTheme.panelHeight)
-        .background(Color.white)
-        .clipShape(RoundedRectangle(cornerRadius: CloudTheme.cornerRadius))
-        .shadow(color: CloudTheme.panelShadow, radius: 20, x: 0, y: 10)
-        .overlay(alignment: .topLeading) {
-            if datePickerTaskID != nil {
-                MiniCalendarView(
-                    onSelectDate: { date in
-                        if let taskID = datePickerTaskID,
-                           let task = dataStore.todos.first(where: { $0.id == taskID }) {
-                            dataStore.setTaskDueDate(task, date: date, calendarManager: calendarManager)
-                        }
-                        withAnimation(CloudTheme.springAnimation) {
-                            datePickerTaskID = nil
-                        }
-                    },
-                    onDismiss: {
-                        withAnimation(CloudTheme.springAnimation) {
-                            datePickerTaskID = nil
-                        }
-                    }
-                )
-                .padding(.top, 50)
-                .padding(.leading, 8)
-                .shadow(color: .black.opacity(0.15), radius: 8, x: 0, y: 4)
-                .transition(.opacity)
-                .zIndex(10)
-            }
-        }
-        .animation(CloudTheme.springAnimation, value: brainDumpOpen)
-        .onAppear { calendarManager.requestAccess() }
-        .overlay(
             Group {
                 if showWidgetPicker {
                     Color.clear
@@ -168,10 +121,49 @@ struct NotchPanelView: View {
                         }
                 }
             }
-        )
+            .frame(width: totalWidth, height: CloudTheme.panelHeight)
+            .zIndex(40)
+
+            if showWidgetPicker {
+                widgetPickerDropdown
+                    .padding(.top, 46)
+                    .padding(.trailing, widgetDropdownTrailingPadding)
+                    .transition(.opacity.combined(with: .scale(scale: 0.95, anchor: .topTrailing)))
+                    .zIndex(50)
+            }
+        }
+        .animation(CloudTheme.springAnimation, value: brainDumpOpen)
+        .onAppear { calendarManager.requestAccess() }
     }
 
     // MARK: - Brain Dump Panel
+
+    private var miniCalendarSidePanel: some View {
+        MiniCalendarView(
+            onSelectDate: { date in
+                if let taskID = datePickerTaskID,
+                   let task = dataStore.todos.first(where: { $0.id == taskID }) {
+                    dataStore.setTaskDueDate(task, date: date, calendarManager: calendarManager)
+                } else if showNewTaskDatePicker {
+                    newTaskDueDate = date
+                }
+                withAnimation(CloudTheme.springAnimation) {
+                    datePickerTaskID = nil
+                    showNewTaskDatePicker = false
+                }
+            },
+            onDismiss: {
+                withAnimation(CloudTheme.springAnimation) {
+                    datePickerTaskID = nil
+                    showNewTaskDatePicker = false
+                }
+            }
+        )
+        .frame(width: miniCalendarPanelWidth)
+        .padding(.vertical, 10)
+        .shadow(color: .black.opacity(0.15), radius: 8, x: 0, y: 4)
+        .transition(.move(edge: .leading).combined(with: .opacity))
+    }
 
     private var brainDumpPanel: some View {
         VStack(spacing: 0) {
@@ -196,7 +188,7 @@ struct NotchPanelView: View {
             .padding(.top, 10)
             .padding(.bottom, 4)
 
-            BrainDumpView(dataStore: dataStore)
+            BrainDumpView(dataStore: dataStore, notificationManager: notificationManager)
                 .padding(.horizontal, 10)
                 .padding(.bottom, 8)
         }
@@ -215,26 +207,55 @@ struct NotchPanelView: View {
         .transition(.move(edge: .trailing).combined(with: .opacity))
     }
 
-    // MARK: - Notch Widget View
+    // MARK: - Home Content
 
-    @ViewBuilder
-    private func notchWidgetView(for key: String) -> some View {
-        switch key {
-        case "tasks":
-            TodoListView(dataStore: dataStore, datePickerTaskID: $datePickerTaskID)
-        case "projects":
-            ProjectsView(dataStore: dataStore)
-        case "pomodoro":
-            CompactPomodoroView(timer: pomodoroTimer)
-        case "notes":
-            NotesView(dataStore: dataStore)
-        case "calendar":
-            CompactUpNextView(calendarManager: calendarManager)
-        case "brainDump":
-            BrainDumpView(dataStore: dataStore)
-        default:
-            EmptyView()
+    private var homeContent: some View {
+        VStack(spacing: 7) {
+            UniversalCaptureView(
+                dataStore: dataStore,
+                calendarManager: calendarManager,
+                notificationManager: notificationManager,
+                pomodoroTimer: pomodoroTimer
+            )
+
+            HStack(spacing: 6) {
+                sectionCard {
+                    TodayCommandCenterView(
+                        dataStore: dataStore,
+                        calendarManager: calendarManager,
+                        notificationManager: notificationManager,
+                        pomodoroTimer: pomodoroTimer,
+                        datePickerTaskID: $datePickerTaskID
+                    )
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .onDrop(of: [UTType.plainText], isTargeted: nil) { providers in
+                    CloudDragPayload.load(from: providers) { payload in
+                        addDroppedHomeTask(payload)
+                    }
+                }
+
+                sectionCard {
+                    NotesView(
+                        dataStore: dataStore,
+                        notificationManager: notificationManager,
+                        calendarManager: calendarManager
+                    )
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .onDrop(of: [UTType.plainText], isTargeted: nil) { providers in
+                    CloudDragPayload.load(from: providers) { payload in
+                        addDroppedHomeNote(payload)
+                    }
+                }
+
+                sectionCard {
+                    CompactUpNextView(calendarManager: calendarManager)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
         }
+        .padding(8)
     }
 
     // MARK: - Brain Dump Tab
@@ -282,60 +303,36 @@ struct NotchPanelView: View {
 
     private var topBar: some View {
         HStack(spacing: 8) {
-            Image(systemName: "cloud.fill")
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(CloudTheme.gradient)
-            Text("Cloud")
-                .font(.system(size: 13, weight: .bold, design: .rounded))
-                .foregroundStyle(CloudTheme.textPrimary)
-
-            // Tab pills
             HStack(spacing: 2) {
                 tabPill("Home", icon: "house.fill", tab: .home)
+                tabPill("Projects", icon: "folder.fill", tab: .projects)
+                tabPill("Goals", icon: "target", tab: .goals)
                 tabPill("Stats", icon: "chart.bar.fill", tab: .stats)
             }
             .padding(2)
-            .background(CloudTheme.borderBlue.opacity(0.3))
-            .clipShape(Capsule())
+            .background(CloudTheme.surfaceBlue.opacity(0.75))
+            .clipShape(RoundedRectangle(cornerRadius: 10))
+            .fixedSize(horizontal: true, vertical: false)
+            .layoutPriority(3)
 
             Spacer()
 
+            navPomodoro
+
+            Spacer(minLength: 0)
+
             let activeCount = dataStore.todos.filter { !$0.isCompleted }.count
             let projectTaskCount = dataStore.projects.reduce(0) { $0 + $1.activeCount }
-            if activeCount + projectTaskCount > 0 {
-                Text("\(activeCount + projectTaskCount) tasks")
+            let goalsCount = dataStore.goals.filter { !$0.isCompleted }.count
+            let totalCount = activeCount + projectTaskCount + goalsCount
+            if totalCount > 0 {
+                Text("\(totalCount) \(totalCount == 1 ? "item" : "items")")
                     .font(.system(size: 10, weight: .medium))
                     .foregroundStyle(CloudTheme.textSecondary)
             }
 
             // Desktop widgets picker
-            ZStack(alignment: .topTrailing) {
-                HStack(spacing: 3) {
-                    Image(systemName: "sidebar.squares.left")
-                        .font(.system(size: 10, weight: .medium))
-                    Text("Widgets")
-                        .font(.system(size: 9, weight: .semibold))
-                    Image(systemName: showWidgetPicker ? "chevron.up" : "chevron.down")
-                        .font(.system(size: 7, weight: .bold))
-                }
-                .foregroundStyle(panelManager.widgetsVisible ? CloudTheme.accentBlue : CloudTheme.textSecondary)
-                .padding(.horizontal, 7)
-                .padding(.vertical, 3)
-                .background(panelManager.widgetsVisible ? CloudTheme.accentBlue.opacity(0.12) : CloudTheme.borderBlue.opacity(0.3))
-                .clipShape(Capsule())
-                .onTapGesture {
-                    withAnimation(CloudTheme.quickAnimation) {
-                        showWidgetPicker.toggle()
-                    }
-                }
-
-                if showWidgetPicker {
-                    widgetPickerDropdown
-                        .offset(y: 26)
-                        .transition(.opacity.combined(with: .scale(scale: 0.95, anchor: .topTrailing)))
-                }
-            }
-            .zIndex(10)
+            widgetsButton
 
             Image(systemName: "xmark.circle.fill")
                 .font(.system(size: 13))
@@ -351,13 +348,16 @@ struct NotchPanelView: View {
                 .font(.system(size: 9, weight: .semibold))
             Text(label)
                 .font(.system(size: 9, weight: .bold))
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
         }
         .foregroundStyle(isActive ? CloudTheme.textOnAccent : CloudTheme.textSecondary)
-        .padding(.horizontal, 8)
+        .padding(.horizontal, 7)
         .padding(.vertical, 4)
         .background(isActive ? CloudTheme.accentBlue : Color.clear)
         .clipShape(Capsule())
         .contentShape(Capsule())
+        .fixedSize(horizontal: true, vertical: false)
         .onTapGesture {
             withAnimation(CloudTheme.quickAnimation) {
                 activeTab = tab
@@ -365,14 +365,110 @@ struct NotchPanelView: View {
         }
     }
 
+    private var projectsPill: some View {
+        HStack(spacing: 3) {
+            Image(systemName: "folder.fill")
+                .font(.system(size: 9, weight: .semibold))
+            Text("Projects")
+                .font(.system(size: 9, weight: .bold))
+            Image(systemName: showProjectsPanel ? "chevron.right.circle.fill" : "chevron.left.circle")
+                .font(.system(size: 7, weight: .bold))
+        }
+        .foregroundStyle(showProjectsPanel ? CloudTheme.textOnAccent : CloudTheme.textSecondary)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .background(showProjectsPanel ? CloudTheme.accentBlue : Color.clear)
+        .clipShape(Capsule())
+        .contentShape(Capsule())
+        .onTapGesture {
+            withAnimation(CloudTheme.quickAnimation) {
+                showWidgetPicker = false
+                showProjectsPanel.toggle()
+            }
+        }
+    }
+
+    private var navPomodoro: some View {
+        HStack(spacing: 8) {
+            ZStack {
+                Circle()
+                    .stroke(CloudTheme.borderBlue, lineWidth: 2)
+                Circle()
+                    .trim(from: 0, to: pomodoroTimer.progress)
+                    .stroke(CloudTheme.gradient, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+                    .animation(.linear(duration: 1), value: pomodoroTimer.progress)
+            }
+            .frame(width: 24, height: 24)
+
+            VStack(alignment: .leading, spacing: 0) {
+                Text(pomodoroTimer.timeString)
+                    .font(.system(size: 12, weight: .bold, design: .rounded))
+                    .foregroundStyle(CloudTheme.textPrimary)
+                    .monospacedDigit()
+                Text(pomodoroTimer.isBreak ? "Break" : pomodoroTimer.focusLabel)
+                    .font(.system(size: 8, weight: .semibold))
+                    .foregroundStyle(pomodoroTimer.isBreak ? CloudTheme.checkGreen : CloudTheme.accentBlue)
+                    .lineLimit(1)
+            }
+
+            HStack(spacing: 4) {
+                Image(systemName: "arrow.counterclockwise")
+                    .font(.system(size: 8, weight: .semibold))
+                    .foregroundStyle(CloudTheme.accentBlue)
+                    .frame(width: 20, height: 20)
+                    .background(Color.white)
+                    .clipShape(Circle())
+                    .overlay(Circle().stroke(CloudTheme.borderBlue, lineWidth: 1))
+                    .onTapGesture { pomodoroTimer.reset() }
+
+                Image(systemName: pomodoroTimer.isRunning ? "pause.fill" : "play.fill")
+                    .font(.system(size: 9, weight: .bold))
+                    .foregroundStyle(CloudTheme.textOnAccent)
+                    .frame(width: 22, height: 22)
+                    .background(CloudTheme.gradient)
+                    .clipShape(Circle())
+                    .onTapGesture { pomodoroTimer.toggleRunning() }
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .background(CloudTheme.surfaceBlue.opacity(0.75))
+        .clipShape(RoundedRectangle(cornerRadius: 10))
+    }
+
+    private var widgetDropdownTrailingPadding: CGFloat {
+        if brainDumpPanelEnabled {
+            return brainDumpOpen ? brainDumpWidth + 18 : brainDumpTabWidth + 16
+        }
+        return 16
+    }
+
+    private var widgetsButton: some View {
+        HStack(spacing: 3) {
+            Image(systemName: "sidebar.squares.left")
+                .font(.system(size: 10, weight: .medium))
+            Text("Widgets")
+                .font(.system(size: 9, weight: .semibold))
+            Image(systemName: showWidgetPicker ? "chevron.up" : "chevron.down")
+                .font(.system(size: 7, weight: .bold))
+        }
+        .foregroundStyle(panelManager.widgetsVisible ? CloudTheme.accentBlue : CloudTheme.textSecondary)
+        .padding(.horizontal, 7)
+        .padding(.vertical, 3)
+        .background(panelManager.widgetsVisible ? CloudTheme.accentBlue.opacity(0.12) : CloudTheme.borderBlue.opacity(0.3))
+        .clipShape(Capsule())
+        .onTapGesture {
+            withAnimation(CloudTheme.quickAnimation) {
+                showWidgetPicker.toggle()
+            }
+        }
+    }
+
     // MARK: - Widget Picker Dropdown
 
-    private static let notchWidgetLabels: [(key: String, label: String, icon: String)] = [
-        ("tasks", "Tasks", "checklist"),
+    private static let sidePanelLabels: [(key: String, label: String, icon: String)] = [
         ("projects", "Projects", "folder.fill"),
-        ("pomodoro", "Pomodoro", "timer"),
-        ("notes", "Notes", "note.text"),
-        ("calendar", "Calendar", "calendar"),
         ("brainDump", "Brain Dump", "brain.head.profile")
     ]
 
@@ -380,24 +476,21 @@ struct NotchPanelView: View {
         ("tasks", "Tasks", "checklist"),
         ("calendar", "Calendar", "calendar"),
         ("notes", "Notes", "note.text"),
-        ("brainDump", "Brain Dump", "brain.head.profile"),
-        ("projects", "Projects", "folder.fill")
+        ("notifications", "Notifications", "bell.fill")
     ]
 
     private var widgetPickerDropdown: some View {
         ScrollView(.vertical, showsIndicators: false) {
             VStack(alignment: .leading, spacing: 0) {
-                // NOTCH PANEL section
-                Text("NOTCH PANEL")
+                Text("SIDE PANELS")
                     .font(.system(size: 8, weight: .heavy))
                     .foregroundStyle(CloudTheme.textSecondary)
-                    .padding(.horizontal, 8)
                     .padding(.top, 6)
+                    .padding(.horizontal, 8)
                     .padding(.bottom, 4)
 
-                ForEach(Self.notchWidgetLabels, id: \.key) { item in
-                    let enabled = panelManager.isNotchWidgetEnabled(item.key)
-                    let isLastOne = enabled && panelManager.enabledNotchWidgets.count <= 1
+                ForEach(Self.sidePanelLabels, id: \.key) { item in
+                    let enabled = isSidePanelEnabled(item.key)
                     HStack(spacing: 6) {
                         Image(systemName: item.icon)
                             .font(.system(size: 9, weight: .medium))
@@ -407,11 +500,10 @@ struct NotchPanelView: View {
                             .font(.system(size: 10, weight: .medium))
                             .foregroundStyle(enabled ? CloudTheme.textPrimary : CloudTheme.textSecondary)
                         Spacer()
-                        Image(systemName: enabled ? "minus.circle.fill" : "plus.circle.fill")
-                            .font(.system(size: 13, weight: .medium))
-                            .foregroundStyle(enabled
-                                ? (isLastOne ? CloudTheme.textSecondary.opacity(0.4) : Color.red.opacity(0.7))
-                                : Color.green.opacity(0.7))
+                        Image(systemName: enabled ? "checkmark.square.fill" : "square")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(enabled ? CloudTheme.accentBlue : CloudTheme.textSecondary)
+                            .frame(width: 16)
                     }
                     .padding(.horizontal, 8)
                     .padding(.vertical, 5)
@@ -420,7 +512,7 @@ struct NotchPanelView: View {
                     .contentShape(Rectangle())
                     .onTapGesture {
                         withAnimation(CloudTheme.springAnimation) {
-                            panelManager.toggleNotchWidget(item.key)
+                            toggleSidePanelEnabled(item.key)
                         }
                     }
                 }
@@ -447,9 +539,10 @@ struct NotchPanelView: View {
                             .font(.system(size: 10, weight: .medium))
                             .foregroundStyle(enabled ? CloudTheme.textPrimary : CloudTheme.textSecondary)
                         Spacer()
-                        Image(systemName: enabled ? "minus.circle.fill" : "plus.circle.fill")
-                            .font(.system(size: 13, weight: .medium))
-                            .foregroundStyle(enabled ? Color.red.opacity(0.7) : Color.green.opacity(0.7))
+                        Image(systemName: enabled ? "checkmark.square.fill" : "square")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(enabled ? CloudTheme.accentBlue : CloudTheme.textSecondary)
+                            .frame(width: 16)
                     }
                     .padding(.horizontal, 8)
                     .padding(.vertical, 5)
@@ -463,7 +556,8 @@ struct NotchPanelView: View {
             }
             .padding(6)
         }
-        .frame(width: 170, maxHeight: 320)
+        .frame(width: 170)
+        .frame(maxHeight: 320)
         .background(
             RoundedRectangle(cornerRadius: 8)
                 .fill(Color.white)
@@ -473,6 +567,93 @@ struct NotchPanelView: View {
             RoundedRectangle(cornerRadius: 8)
                 .stroke(CloudTheme.borderBlue, lineWidth: 1)
         )
+    }
+
+    private var projectsSidePanel: some View {
+        ProjectsView(
+            dataStore: dataStore,
+            calendarManager: calendarManager,
+            notificationManager: notificationManager
+        )
+        .padding(.horizontal, 10)
+        .padding(.top, 10)
+        .padding(.bottom, 8)
+        .frame(width: projectsPanelWidth)
+        .background(
+            RoundedRectangle(cornerRadius: 12)
+                .fill(Color.white)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 12)
+                .stroke(CloudTheme.borderBlue, lineWidth: 1)
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .padding(.vertical, 6)
+        .overlay(alignment: .topTrailing) {
+            Image(systemName: "xmark.circle.fill")
+                .font(.system(size: 13))
+                .foregroundStyle(CloudTheme.textSecondary)
+                .contentShape(Rectangle())
+                .padding(.top, 10)
+                .padding(.trailing, 10)
+                .onTapGesture {
+                    withAnimation(CloudTheme.springAnimation) {
+                        showProjectsPanel = false
+                    }
+                }
+        }
+        .transition(.move(edge: .trailing).combined(with: .opacity))
+    }
+
+    private func isSidePanelEnabled(_ key: String) -> Bool {
+        switch key {
+        case "projects":
+            projectsPanelEnabled
+        case "brainDump":
+            brainDumpPanelEnabled
+        default:
+            false
+        }
+    }
+
+    private func toggleSidePanelEnabled(_ key: String) {
+        switch key {
+        case "projects":
+            projectsPanelEnabled.toggle()
+            syncDesktopWidget(key: key, enabled: projectsPanelEnabled)
+            if !projectsPanelEnabled {
+                showProjectsPanel = false
+            }
+        case "brainDump":
+            brainDumpPanelEnabled.toggle()
+            syncDesktopWidget(key: key, enabled: brainDumpPanelEnabled)
+            if !brainDumpPanelEnabled {
+                brainDumpOpen = false
+            }
+        default:
+            break
+        }
+    }
+
+    private func syncDesktopWidget(key: String, enabled: Bool) {
+        let isEnabled = panelManager.isWidgetEnabled(key)
+        if enabled != isEnabled {
+            panelManager.toggleWidget(key)
+        }
+    }
+
+    private func addDroppedHomeNote(_ payload: CloudDragPayload) {
+        guard payload.kind != .note else { return }
+        if dataStore.addNote(content: payload.text) != nil {
+            dataStore.deleteDraggedPayload(payload, calendarManager: calendarManager)
+        }
+    }
+
+    private func addDroppedHomeTask(_ payload: CloudDragPayload) {
+        guard payload.kind != .task else { return }
+        if dataStore.addTodo(title: payload.text) != nil {
+            dataStore.deleteDraggedPayload(payload, calendarManager: calendarManager)
+        }
     }
 
     // MARK: - Section Card (light blue tinted)
@@ -558,18 +739,46 @@ struct CompactPomodoroView: View {
 
 struct CompactUpNextView: View {
     @ObservedObject var calendarManager: CalendarManager
+    @State private var isScheduling = false
+    @State private var showDatePicker = false
+    @State private var newEventTitle = ""
+    @State private var selectedDate = Date()
+    @State private var expandedEventIDs: Set<String> = []
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack {
-                Image(systemName: "calendar")
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(CloudTheme.accentBlue)
                 Text("Up Next")
                     .font(.system(size: 10, weight: .bold))
                     .foregroundStyle(CloudTheme.accentBlue)
                 Spacer()
-                if !isAuthorized {
+                if isAuthorized {
+                    Button {
+                        withAnimation(CloudTheme.springAnimation) {
+                            showDatePicker.toggle()
+                        }
+                    } label: {
+                        Image(systemName: "calendar")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(CloudTheme.accentBlue)
+                            .frame(width: 18, height: 18)
+                    }
+                    .buttonStyle(.plain)
+                    .help("Pick a day")
+                    .popover(isPresented: $showDatePicker, arrowEdge: .bottom) {
+                        MiniCalendarView(
+                            onSelectDate: { date in
+                                selectedDate = date
+                                isScheduling = true
+                                showDatePicker = false
+                            },
+                            onDismiss: {
+                                showDatePicker = false
+                            }
+                        )
+                        .padding(8)
+                    }
+                } else {
                     Text("Allow")
                         .font(.system(size: 9, weight: .semibold))
                         .foregroundStyle(CloudTheme.accentBlue)
@@ -577,38 +786,167 @@ struct CompactUpNextView: View {
                 }
             }
             if isAuthorized {
-                if calendarManager.upcomingEvents.isEmpty {
+                if isScheduling {
+                    schedulerView
+                        .transition(.opacity.combined(with: .move(edge: .top)))
+                } else if calendarManager.upcomingEvents.isEmpty {
                     Text("No upcoming events")
                         .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(CloudTheme.textSecondary)
                 } else {
                     ScrollView(.vertical, showsIndicators: false) {
                         VStack(spacing: 3) {
-                            ForEach(calendarManager.upcomingEvents.prefix(3)) { event in
-                                HStack(spacing: 5) {
-                                    RoundedRectangle(cornerRadius: 1.5)
-                                        .fill(Color(nsColor: event.calendarColor))
-                                        .frame(width: 3, height: 18)
-                                    VStack(alignment: .leading, spacing: 0) {
-                                        Text(event.title)
-                                            .font(.system(size: 11, weight: .semibold))
-                                            .foregroundStyle(CloudTheme.textPrimary)
-                                            .lineLimit(1)
-                                        Text(event.timeString)
-                                            .font(.system(size: 9, weight: .medium))
-                                            .foregroundStyle(CloudTheme.textSecondary)
-                                    }
-                                    Spacer()
-                                    Text(event.relativeTimeString)
-                                        .font(.system(size: 9, weight: .semibold))
-                                        .foregroundStyle(CloudTheme.accentBlue)
-                                }
+                            ForEach(calendarManager.upcomingEvents.prefix(5)) { event in
+                                eventRow(event, showRelativeTime: true)
                             }
                         }
                     }
                 }
             }
         }
+    }
+
+    private var schedulerView: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text(Self.longDateString(selectedDate))
+                    .font(.system(size: 9, weight: .bold))
+                    .foregroundStyle(CloudTheme.accentBlue)
+                    .lineLimit(1)
+
+                Spacer()
+
+                Button {
+                    resetScheduler()
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 8, weight: .bold))
+                        .foregroundStyle(CloudTheme.accentBlue.opacity(0.45))
+                        .frame(width: 16, height: 16)
+                }
+                .buttonStyle(.plain)
+                .help("Close day view")
+            }
+
+            HStack(spacing: 5) {
+                TextField("Add to this day...", text: $newEventTitle)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(CloudTheme.textPrimary)
+                    .onSubmit { saveEvent() }
+
+                Button {
+                    saveEvent()
+                } label: {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 9, weight: .bold))
+                        .foregroundStyle(CloudTheme.checkGreen)
+                        .frame(width: 16, height: 18)
+                }
+                .buttonStyle(.plain)
+                .help("Save to Calendar")
+            }
+            .padding(7)
+            .background(Color.white)
+            .clipShape(RoundedRectangle(cornerRadius: 7))
+            .overlay(
+                RoundedRectangle(cornerRadius: 7)
+                    .stroke(CloudTheme.borderBlue, lineWidth: 1)
+            )
+
+            let events = calendarManager.events(on: selectedDate)
+            if events.isEmpty {
+                Text("Nothing scheduled")
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(CloudTheme.textSecondary)
+            } else {
+                ScrollView(.vertical, showsIndicators: false) {
+                    VStack(spacing: 3) {
+                        ForEach(events) { event in
+                            eventRow(event, showRelativeTime: false)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func eventRow(_ event: CalendarManager.CalendarEvent, showRelativeTime: Bool) -> some View {
+        let isExpanded = expandedEventIDs.contains(event.id)
+
+        return HStack(spacing: 5) {
+            RoundedRectangle(cornerRadius: 1.5)
+                .fill(Color(nsColor: event.calendarColor))
+                .frame(width: 3, height: 18)
+            VStack(alignment: .leading, spacing: 0) {
+                Text(event.title)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(CloudTheme.textPrimary)
+                    .lineLimit(isExpanded ? nil : 1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        withAnimation(CloudTheme.quickAnimation) {
+                            toggleExpandedEvent(event.id)
+                        }
+                    }
+                    .help("Click to \(isExpanded ? "collapse" : "show full title")")
+                Text(event.timeString)
+                    .font(.system(size: 9, weight: .medium))
+                    .foregroundStyle(CloudTheme.textSecondary)
+            }
+            Spacer()
+            if showRelativeTime {
+                Text(event.relativeTimeString)
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(CloudTheme.accentBlue)
+            }
+
+            Button {
+                withAnimation(CloudTheme.quickAnimation) {
+                    calendarManager.deleteEvent(identifier: event.id)
+                    expandedEventIDs.remove(event.id)
+                }
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 8, weight: .bold))
+                    .foregroundStyle(CloudTheme.accentBlue.opacity(0.45))
+                    .frame(width: 14, height: 18)
+            }
+            .buttonStyle(.plain)
+            .help("Delete calendar event")
+        }
+    }
+
+    private func toggleExpandedEvent(_ id: String) {
+        if expandedEventIDs.contains(id) {
+            expandedEventIDs.remove(id)
+        } else {
+            expandedEventIDs.insert(id)
+        }
+    }
+
+    private func saveEvent() {
+        let title = newEventTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty else { return }
+        if calendarManager.createAllDayEvent(title: title, date: selectedDate) != nil {
+            newEventTitle = ""
+        }
+    }
+
+    private func resetScheduler() {
+        withAnimation(CloudTheme.quickAnimation) {
+            newEventTitle = ""
+            selectedDate = Date()
+            showDatePicker = false
+            isScheduling = false
+        }
+    }
+
+    private static func longDateString(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "MMM d"
+        return formatter.string(from: date)
     }
 
     private var isAuthorized: Bool {

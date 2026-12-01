@@ -35,6 +35,11 @@ struct Project: Identifiable, Codable, Equatable {
         return Project(id: id, name: name, tasks: updated, createdAt: createdAt)
     }
 
+    func replacingTask(_ taskID: UUID, with task: TodoItem) -> Project {
+        let updated = tasks.map { $0.id == taskID ? task : $0 }
+        return Project(id: id, name: name, tasks: updated, createdAt: createdAt)
+    }
+
     var activeCount: Int { tasks.filter { !$0.isCompleted }.count }
     var completedCount: Int { tasks.filter { $0.isCompleted }.count }
     var totalCount: Int { tasks.count }

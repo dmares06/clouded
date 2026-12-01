@@ -9,6 +9,8 @@ struct MonthlyStats: Codable {
     var brainDumpsRecorded: Int
     var focusSessionsCompleted: Int
     var focusMinutes: Int
+    var goalsCreated: Int
+    var goalsCompleted: Int
 
     init(monthKey: String) {
         self.monthKey = monthKey
@@ -19,6 +21,23 @@ struct MonthlyStats: Codable {
         self.brainDumpsRecorded = 0
         self.focusSessionsCompleted = 0
         self.focusMinutes = 0
+        self.goalsCreated = 0
+        self.goalsCompleted = 0
+    }
+
+    // Custom decoding for backward compatibility
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        monthKey = try container.decode(String.self, forKey: .monthKey)
+        tasksCompleted = try container.decode(Int.self, forKey: .tasksCompleted)
+        tasksCreated = try container.decode(Int.self, forKey: .tasksCreated)
+        notesCreated = try container.decode(Int.self, forKey: .notesCreated)
+        projectsCreated = try container.decode(Int.self, forKey: .projectsCreated)
+        brainDumpsRecorded = try container.decode(Int.self, forKey: .brainDumpsRecorded)
+        focusSessionsCompleted = try container.decode(Int.self, forKey: .focusSessionsCompleted)
+        focusMinutes = try container.decode(Int.self, forKey: .focusMinutes)
+        goalsCreated = try container.decodeIfPresent(Int.self, forKey: .goalsCreated) ?? 0
+        goalsCompleted = try container.decodeIfPresent(Int.self, forKey: .goalsCompleted) ?? 0
     }
 
     static var currentMonthKey: String {
@@ -38,6 +57,6 @@ struct MonthlyStats: Codable {
     }
 
     var totalActions: Int {
-        tasksCompleted + notesCreated + projectsCreated + brainDumpsRecorded + focusSessionsCompleted
+        tasksCompleted + notesCreated + projectsCreated + brainDumpsRecorded + focusSessionsCompleted + goalsCompleted
     }
 }

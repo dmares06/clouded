@@ -1,6 +1,7 @@
 import Foundation
 import Combine
 import os.log
+import UniformTypeIdentifiers
 
 private let logger = Logger(subsystem: "com.clouded.app", category: "DataStore")
 
@@ -11,6 +12,7 @@ final class DataStore: ObservableObject {
     @Published private(set) var brainDumps: [BrainDump] = []
     @Published private(set) var categories: [TaskCategory] = []
     @Published private(set) var allStats: [MonthlyStats] = []
+    @Published private(set) var goals: [GoalItem] = []
 
     private let fileManager = FileManager.default
     private let todosURL: URL
@@ -19,6 +21,7 @@ final class DataStore: ObservableObject {
     private let brainDumpsURL: URL
     private let categoriesURL: URL
     private let statsURL: URL
+    private let goalsURL: URL
     private let encoder = JSONEncoder()
     private let decoder = JSONDecoder()
 
@@ -36,6 +39,7 @@ final class DataStore: ObservableObject {
         brainDumpsURL = cloudDir.appendingPathComponent("braindumps.json")
         categoriesURL = cloudDir.appendingPathComponent("categories.json")
         statsURL = cloudDir.appendingPathComponent("stats.json")
+        goalsURL = cloudDir.appendingPathComponent("goals.json")
 
         encoder.dateEncodingStrategy = .iso8601
         decoder.dateDecodingStrategy = .iso8601
@@ -87,6 +91,23 @@ final class DataStore: ObservableObject {
         saveCategories()
     }
 
+    @discardableResult
+    func categoryID(forTag tag: String) -> UUID? {
+        let name = tag.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return nil }
+        if let existing = categories.first(where: { $0.name.localizedCaseInsensitiveCompare(name) == .orderedSame }) {
+            return existing.id
+        }
+
+        let colorOptions = ["#4FC3F7", "#AB47BC", "#FFA726", "#66BB6A", "#EC407A", "#26C6DA", "#5C6BC0"]
+        let colorSeed = name.unicodeScalars.reduce(0) { $0 + Int($1.value) }
+        let color = colorOptions[colorSeed % colorOptions.count]
+        let category = TaskCategory(name: name, colorHex: color)
+        categories = categories + [category]
+        saveCategories()
+        return category.id
+    }
+
     func deleteCategory(_ cat: TaskCategory) {
         categories = categories.filter { $0.id != cat.id }
         // Remove category from tasks that had it
@@ -115,7 +136,10 @@ final class DataStore: ObservableObject {
         saveTodos()
     }
 
-    func deleteTodo(_ item: TodoItem) {
+    func deleteTodo(_ item: TodoItem, calendarManager: CalendarManager? = nil) {
+        if let eventID = item.calendarEventID {
+            calendarManager?.deleteEvent(identifier: eventID)
+        }
         todos = todos.filter { $0.id != item.id }
         saveTodos()
     }
@@ -158,6 +182,17 @@ final class DataStore: ObservableObject {
         return note
     }
 
+    @discardableResult
+    func addNote(content: String) -> NoteItem? {
+        let trimmed = content.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        let note = NoteItem(content: trimmed)
+        notes = [note] + notes
+        saveNotes()
+        incrementStat { $0.notesCreated += 1 }
+        return note
+    }
+
     func updateNote(_ item: NoteItem, content: String) {
         notes = notes.map { $0.id == item.id ? $0.withContent(content) : $0 }
         saveNotes()
@@ -170,12 +205,14 @@ final class DataStore: ObservableObject {
 
     // MARK: - Projects
 
-    func addProject(name: String) {
-        guard !name.trimmingCharacters(in: .whitespaces).isEmpty else { return }
+    @discardableResult
+    func addProject(name: String) -> Project? {
+        guard !name.trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
         let project = Project(name: name.trimmingCharacters(in: .whitespaces))
         projects = projects + [project]
         saveProjects()
         incrementStat { $0.projectsCreated += 1 }
+        return project
     }
 
     func deleteProject(_ project: Project) {
@@ -188,11 +225,24 @@ final class DataStore: ObservableObject {
         saveProjects()
     }
 
-    func addTaskToProject(_ projectID: UUID, title: String) {
-        guard !title.trimmingCharacters(in: .whitespaces).isEmpty else { return }
+    @discardableResult
+    func addTaskToProject(_ projectID: UUID, title: String) -> TodoItem? {
+        guard !title.trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
         let task = TodoItem(title: title.trimmingCharacters(in: .whitespaces))
         projects = projects.map { $0.id == projectID ? $0.addingTask(task) : $0 }
         saveProjects()
+        incrementStat { $0.tasksCreated += 1 }
+        return task
+    }
+
+    func project(matching reference: String) -> Project? {
+        let needle = reference.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !needle.isEmpty else { return nil }
+        return projects.first { project in
+            project.name.localizedCaseInsensitiveCompare(needle) == .orderedSame
+        } ?? projects.first { project in
+            project.name.range(of: needle, options: [.caseInsensitive, .diacriticInsensitive]) != nil
+        }
     }
 
     func toggleProjectTask(_ projectID: UUID, taskID: UUID) {
@@ -206,20 +256,47 @@ final class DataStore: ObservableObject {
         saveProjects()
     }
 
-    func deleteProjectTask(_ projectID: UUID, taskID: UUID) {
+    func setProjectTaskDueDate(_ projectID: UUID, taskID: UUID, date: Date?, calendarManager: CalendarManager) {
+        guard let project = projects.first(where: { $0.id == projectID }),
+              let task = project.tasks.first(where: { $0.id == taskID }) else {
+            return
+        }
+
+        if let oldEventID = task.calendarEventID {
+            calendarManager.deleteEvent(identifier: oldEventID)
+        }
+
+        var newEventID: String?
+        if let date = date {
+            newEventID = calendarManager.createAllDayEvent(title: "\(project.name): \(task.title)", date: date)
+        }
+
+        let updated = task.withDueDate(date, calendarEventID: newEventID)
+        projects = projects.map { $0.id == projectID ? $0.replacingTask(taskID, with: updated) : $0 }
+        saveProjects()
+    }
+
+    func deleteProjectTask(_ projectID: UUID, taskID: UUID, calendarManager: CalendarManager? = nil) {
+        if let project = projects.first(where: { $0.id == projectID }),
+           let task = project.tasks.first(where: { $0.id == taskID }),
+           let eventID = task.calendarEventID {
+            calendarManager?.deleteEvent(identifier: eventID)
+        }
         projects = projects.map { $0.id == projectID ? $0.deletingTask(taskID) : $0 }
         saveProjects()
     }
 
     // MARK: - Brain Dumps
 
-    func addBrainDump(rawText: String) {
-        guard !rawText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+    @discardableResult
+    func addBrainDump(rawText: String) -> BrainDump? {
+        guard !rawText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
         let structured = BrainDump.structure(rawText)
         let dump = BrainDump(rawText: rawText, structuredItems: structured)
         brainDumps = [dump] + brainDumps
         saveBrainDumps()
         incrementStat { $0.brainDumpsRecorded += 1 }
+        return dump
     }
 
     func deleteBrainDump(_ dump: BrainDump) {
@@ -229,6 +306,40 @@ final class DataStore: ObservableObject {
 
     func convertDumpItemToTask(_ item: String) {
         addTodo(title: item)
+    }
+
+    // MARK: - Goals
+
+    func addGoal(title: String) {
+        guard !title.trimmingCharacters(in: .whitespaces).isEmpty else { return }
+        let newGoal = GoalItem(title: title.trimmingCharacters(in: .whitespaces))
+        goals = [newGoal] + goals
+        saveGoals()
+        incrementStat { $0.goalsCreated += 1 }
+    }
+
+    func toggleGoal(_ item: GoalItem) {
+        if !item.isCompleted {
+            incrementStat { $0.goalsCompleted += 1 }
+        }
+        goals = goals.map { $0.id == item.id ? $0.toggled() : $0 }
+        saveGoals()
+    }
+
+    func deleteGoal(_ item: GoalItem) {
+        goals = goals.filter { $0.id != item.id }
+        saveGoals()
+    }
+
+    func updateGoal(_ item: GoalItem, title: String) {
+        guard !title.trimmingCharacters(in: .whitespaces).isEmpty else { return }
+        goals = goals.map { $0.id == item.id ? $0.withTitle(title.trimmingCharacters(in: .whitespaces)) : $0 }
+        saveGoals()
+    }
+
+    func clearCompletedGoals() {
+        goals = goals.filter { !$0.isCompleted }
+        saveGoals()
     }
 
     // MARK: - Persistence
@@ -267,6 +378,11 @@ final class DataStore: ObservableObject {
            let loaded = try? decoder.decode([MonthlyStats].self, from: data) {
             allStats = loaded
         }
+
+        if let data = try? Data(contentsOf: goalsURL),
+           let loaded = try? decoder.decode([GoalItem].self, from: data) {
+            goals = loaded
+        }
     }
 
     private func save<T: Encodable>(_ items: T, to url: URL, label: String) {
@@ -284,4 +400,112 @@ final class DataStore: ObservableObject {
     private func saveProjects() { save(projects, to: projectsURL, label: "projects") }
     private func saveCategories() { save(categories, to: categoriesURL, label: "categories") }
     private func saveStats() { save(allStats, to: statsURL, label: "stats") }
+    private func saveGoals() { save(goals, to: goalsURL, label: "goals") }
+}
+
+enum CloudDragKind: String, Codable {
+    case task
+    case note
+    case goal
+    case brainDump
+    case project
+    case projectTask
+    case external
+}
+
+struct CloudDragPayload: Codable {
+    let kind: CloudDragKind
+    let id: UUID?
+    let projectID: UUID?
+    let text: String
+
+    init(kind: CloudDragKind, id: UUID? = nil, projectID: UUID? = nil, text: String) {
+        self.kind = kind
+        self.id = id
+        self.projectID = projectID
+        self.text = text
+    }
+
+    var itemProvider: NSItemProvider {
+        NSItemProvider(object: encodedString as NSString)
+    }
+
+    private var encodedString: String {
+        guard let data = try? JSONEncoder().encode(self),
+              let string = String(data: data, encoding: .utf8)
+        else {
+            return text
+        }
+        return string
+    }
+
+    static func load(from providers: [NSItemProvider], completion: @escaping @MainActor (CloudDragPayload) -> Void) -> Bool {
+        guard let provider = providers.first(where: { $0.hasItemConformingToTypeIdentifier(UTType.plainText.identifier) }) else {
+            return false
+        }
+
+        provider.loadItem(forTypeIdentifier: UTType.plainText.identifier, options: nil) { item, _ in
+            let string: String?
+            if let item = item as? String {
+                string = item
+            } else if let data = item as? Data {
+                string = String(data: data, encoding: .utf8)
+            } else if let item = item as? NSString {
+                string = item as String
+            } else {
+                string = nil
+            }
+
+            guard let raw = string?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else {
+                return
+            }
+
+            let payload: CloudDragPayload
+            if let data = raw.data(using: .utf8),
+               let decoded = try? JSONDecoder().decode(CloudDragPayload.self, from: data) {
+                payload = decoded
+            } else {
+                payload = CloudDragPayload(kind: .external, text: raw)
+            }
+
+            Task { @MainActor in
+                completion(payload)
+            }
+        }
+
+        return true
+    }
+}
+
+extension DataStore {
+    func deleteDraggedPayload(_ payload: CloudDragPayload, calendarManager: CalendarManager? = nil) {
+        switch payload.kind {
+        case .task:
+            if let id = payload.id, let todo = todos.first(where: { $0.id == id }) {
+                deleteTodo(todo, calendarManager: calendarManager)
+            }
+        case .note:
+            if let id = payload.id, let note = notes.first(where: { $0.id == id }) {
+                deleteNote(note)
+            }
+        case .goal:
+            if let id = payload.id, let goal = goals.first(where: { $0.id == id }) {
+                deleteGoal(goal)
+            }
+        case .brainDump:
+            if let id = payload.id, let dump = brainDumps.first(where: { $0.id == id }) {
+                deleteBrainDump(dump)
+            }
+        case .project:
+            if let id = payload.id, let project = projects.first(where: { $0.id == id }) {
+                deleteProject(project)
+            }
+        case .projectTask:
+            if let projectID = payload.projectID, let id = payload.id {
+                deleteProjectTask(projectID, taskID: id, calendarManager: calendarManager)
+            }
+        case .external:
+            break
+        }
+    }
 }

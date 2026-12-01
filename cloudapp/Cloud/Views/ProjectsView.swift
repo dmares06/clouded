@@ -1,7 +1,11 @@
 import SwiftUI
+import AppKit
+import UniformTypeIdentifiers
 
 struct ProjectsView: View {
     @ObservedObject var dataStore: DataStore
+    var calendarManager: CalendarManager?
+    var notificationManager: NotificationManager?
     @State private var openProjectID: UUID?
     @State private var newProjectName = ""
     @State private var newTaskText = ""
@@ -10,6 +14,9 @@ struct ProjectsView: View {
     @State private var editTaskText = ""
     @State private var editingProjectID: UUID?
     @State private var editProjectName = ""
+    @State private var schedulingTarget: ProjectTaskScheduleTarget?
+    @State private var scheduleDate = Date().addingTimeInterval(3600)
+    @State private var projectTaskErrorMessage: String?
     @FocusState private var projectInputFocused: Bool
     @FocusState private var taskInputFocused: Bool
 
@@ -39,14 +46,19 @@ struct ProjectsView: View {
                         .foregroundStyle(CloudTheme.textSecondary)
 
                     if editingProjectID == project.id {
-                        TextField("Project name...", text: $editProjectName)
-                            .textFieldStyle(.plain)
-                            .font(.system(size: 10, weight: .bold))
-                            .foregroundStyle(CloudTheme.textPrimary)
-                            .onSubmit {
+                        SubmitTextField(
+                            placeholder: "Project name...",
+                            text: $editProjectName,
+                            font: .systemFont(ofSize: 10, weight: .bold),
+                            textColor: .labelColor,
+                            placeholderColor: .secondaryLabelColor,
+                            minHeight: 18,
+                            onSubmit: {
                                 dataStore.renameProject(project, to: editProjectName)
                                 editingProjectID = nil
                             }
+                        )
+                        .frame(maxWidth: .infinity)
 
                         Image(systemName: "checkmark.circle.fill")
                             .font(.system(size: 11))
@@ -82,6 +94,24 @@ struct ProjectsView: View {
             } else {
                 projectListView
             }
+
+            if let projectTaskErrorMessage {
+                Text(projectTaskErrorMessage)
+                    .font(.system(size: 9, weight: .medium))
+                    .foregroundStyle(.red)
+                    .padding(6)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color.red.opacity(0.1))
+                    .clipShape(RoundedRectangle(cornerRadius: 6))
+                    .onTapGesture {
+                        self.projectTaskErrorMessage = nil
+                    }
+            }
+        }
+        .onDrop(of: [UTType.plainText], isTargeted: nil) { providers in
+            CloudDragPayload.load(from: providers) { payload in
+                addDroppedProjectItem(payload)
+            }
         }
     }
 
@@ -92,26 +122,36 @@ struct ProjectsView: View {
             // Add project input
             HStack(spacing: 6) {
                 Image(systemName: "folder.badge.plus")
-                    .font(.system(size: 13))
+                    .font(.system(size: 15))
                     .foregroundStyle(CloudTheme.gradient)
 
-                TextField("New project...", text: $newProjectName)
+                TextField("Add a folder...", text: $newProjectName, axis: .vertical)
                     .textFieldStyle(.plain)
                     .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(CloudTheme.textPrimary)
+                    .lineLimit(1...4)
                     .focused($projectInputFocused)
                     .onSubmit { addProject() }
+
+                if !newProjectName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    Image(systemName: "arrow.up.circle.fill")
+                        .font(.system(size: 15))
+                        .foregroundStyle(CloudTheme.accentBlue)
+                        .onTapGesture { addProject() }
+                }
             }
-            .padding(8)
+            .padding(9)
             .background(Color.white)
             .clipShape(RoundedRectangle(cornerRadius: 8))
             .overlay(
                 RoundedRectangle(cornerRadius: 8)
                     .stroke(projectInputFocused ? CloudTheme.accentBlue : CloudTheme.borderBlue, lineWidth: 1)
             )
+            .onTapGesture {
+                projectInputFocused = true
+            }
 
             if dataStore.projects.isEmpty {
-                Spacer()
                 VStack(spacing: 6) {
                     Image(systemName: "folder")
                         .font(.system(size: 22))
@@ -119,8 +159,12 @@ struct ProjectsView: View {
                     Text("No projects yet")
                         .font(.system(size: 11, weight: .semibold, design: .rounded))
                         .foregroundStyle(CloudTheme.textPrimary)
+                    Text("Add a folder above, then open it to type inside.")
+                        .font(.system(size: 9, weight: .medium))
+                        .foregroundStyle(CloudTheme.textSecondary)
                 }
-                Spacer()
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 18)
             } else {
                 ScrollView(.vertical, showsIndicators: false) {
                     VStack(spacing: 4) {
@@ -199,6 +243,9 @@ struct ProjectsView: View {
                 newTaskText = ""
             }
         }
+        .onDrag {
+            CloudDragPayload(kind: .project, id: project.id, text: project.name).itemProvider
+        }
     }
 
     // MARK: - Project Detail (tasks inside a project)
@@ -208,35 +255,51 @@ struct ProjectsView: View {
             // Add task input
             HStack(spacing: 6) {
                 Image(systemName: "plus.circle.fill")
-                    .font(.system(size: 13))
+                    .font(.system(size: 15))
                     .foregroundStyle(CloudTheme.gradient)
 
-                TextField("Add task to \(project.name)...", text: $newTaskText)
+                TextField("Type inside \(project.name)...", text: $newTaskText, axis: .vertical)
                     .textFieldStyle(.plain)
                     .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(CloudTheme.textPrimary)
+                    .lineLimit(1...4)
                     .focused($taskInputFocused)
-                    .onSubmit {
-                        withAnimation(CloudTheme.springAnimation) {
-                            dataStore.addTaskToProject(project.id, title: newTaskText)
-                            newTaskText = ""
-                        }
-                    }
+                    .onSubmit { addTask(to: project) }
+
+                if !newTaskText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    Image(systemName: "arrow.up.circle.fill")
+                        .font(.system(size: 15))
+                        .foregroundStyle(CloudTheme.accentBlue)
+                        .onTapGesture { addTask(to: project) }
+                }
             }
-            .padding(8)
+            .padding(9)
             .background(Color.white)
             .clipShape(RoundedRectangle(cornerRadius: 8))
             .overlay(
                 RoundedRectangle(cornerRadius: 8)
                     .stroke(taskInputFocused ? CloudTheme.accentBlue : CloudTheme.borderBlue, lineWidth: 1)
             )
+            .onTapGesture {
+                taskInputFocused = true
+            }
 
             if project.tasks.isEmpty {
-                Spacer()
-                Text("No tasks yet")
-                    .font(.system(size: 11))
-                    .foregroundStyle(CloudTheme.textSecondary)
-                Spacer()
+                VStack(spacing: 6) {
+                    Image(systemName: "checklist")
+                        .font(.system(size: 20))
+                        .foregroundStyle(CloudTheme.gradient)
+                    Text("No tasks yet")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(CloudTheme.textPrimary)
+                    Text("Type above or capture with @\(project.name).")
+                        .font(.system(size: 9, weight: .medium))
+                        .foregroundStyle(CloudTheme.textSecondary)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.center)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 18)
             } else {
                 ScrollView(.vertical, showsIndicators: false) {
                     VStack(spacing: 3) {
@@ -292,15 +355,19 @@ struct ProjectsView: View {
                     }
 
                 if isEditing {
-                    TextField("Edit task...", text: $editTaskText, axis: .vertical)
-                        .textFieldStyle(.plain)
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(CloudTheme.textPrimary)
-                        .lineLimit(1...8)
-                        .onSubmit {
+                    SubmitTextField(
+                        placeholder: "Edit task...",
+                        text: $editTaskText,
+                        font: .systemFont(ofSize: 13, weight: .medium),
+                        textColor: .labelColor,
+                        placeholderColor: .secondaryLabelColor,
+                        minHeight: 22,
+                        onSubmit: {
                             dataStore.updateProjectTask(project.id, taskID: task.id, title: editTaskText)
                             editingTaskID = nil
                         }
+                    )
+                    .frame(maxWidth: .infinity)
 
                     Image(systemName: "checkmark.circle.fill")
                         .font(.system(size: 14))
@@ -340,6 +407,49 @@ struct ProjectsView: View {
                                 editTaskText = task.title
                             }
                         }
+
+                        if let dueDate = task.dueDate {
+                            HStack(spacing: 3) {
+                                Image(systemName: "calendar")
+                                    .font(.system(size: 7, weight: .bold))
+                                Text("Check in \(shortDateString(dueDate))")
+                                    .font(.system(size: 8, weight: .bold))
+                                    .lineLimit(1)
+                            }
+                            .foregroundStyle(CloudTheme.accentBlue)
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 1)
+                            .background(CloudTheme.accentBlue.opacity(0.1))
+                            .clipShape(Capsule())
+                        }
+                    }
+
+                    HStack(spacing: 5) {
+                        if calendarManager != nil {
+                            Button {
+                                toggleScheduleTarget(project: project, task: task, mode: .calendar)
+                            } label: {
+                                Image(systemName: task.dueDate == nil ? "calendar.badge.plus" : "calendar")
+                                    .font(.system(size: 10, weight: .bold))
+                                    .foregroundStyle(CloudTheme.accentBlue.opacity(0.7))
+                                    .frame(width: 18, height: 18)
+                            }
+                            .buttonStyle(.plain)
+                            .help("Add project check-in date")
+                        }
+
+                        if notificationManager != nil {
+                            Button {
+                                toggleScheduleTarget(project: project, task: task, mode: .notification)
+                            } label: {
+                                Image(systemName: "bell.badge")
+                                    .font(.system(size: 10, weight: .bold))
+                                    .foregroundStyle(CloudTheme.accentBlue.opacity(0.7))
+                                    .frame(width: 18, height: 18)
+                            }
+                            .buttonStyle(.plain)
+                            .help("Schedule project task notification")
+                        }
                     }
 
                     Image(systemName: "xmark")
@@ -347,10 +457,16 @@ struct ProjectsView: View {
                         .foregroundStyle(CloudTheme.accentBlue.opacity(0.4))
                         .onTapGesture {
                             withAnimation(CloudTheme.springAnimation) {
-                                dataStore.deleteProjectTask(project.id, taskID: task.id)
+                                dataStore.deleteProjectTask(project.id, taskID: task.id, calendarManager: calendarManager)
                             }
                         }
                 }
+            }
+
+            if schedulingTarget?.projectID == project.id && schedulingTarget?.taskID == task.id {
+                scheduleControls(project: project, task: task)
+                    .padding(.leading, 23)
+                    .padding(.top, 5)
             }
 
             // Expanded bullet breakdown
@@ -405,6 +521,9 @@ struct ProjectsView: View {
                     expandedTaskIDs.insert(task.id)
                 }
             }
+        }
+        .onDrag {
+            CloudDragPayload(kind: .projectTask, id: task.id, projectID: project.id, text: task.title).itemProvider
         }
     }
 
@@ -464,10 +583,149 @@ struct ProjectsView: View {
 
     // MARK: - Actions
 
+    private func toggleScheduleTarget(project: Project, task: TodoItem, mode: ProjectTaskScheduleMode) {
+        let target = ProjectTaskScheduleTarget(projectID: project.id, taskID: task.id, mode: mode)
+        withAnimation(CloudTheme.springAnimation) {
+            if schedulingTarget == target {
+                schedulingTarget = nil
+            } else {
+                schedulingTarget = target
+                scheduleDate = mode == .calendar
+                    ? (task.dueDate ?? Date())
+                    : Date().addingTimeInterval(3600)
+                projectTaskErrorMessage = nil
+            }
+        }
+    }
+
+    private func scheduleControls(project: Project, task: TodoItem) -> some View {
+        guard let schedulingTarget else {
+            return AnyView(EmptyView())
+        }
+
+        let isCalendar = schedulingTarget.mode == .calendar
+        return AnyView(
+            HStack(spacing: 6) {
+                DatePicker(
+                    "",
+                    selection: $scheduleDate,
+                    in: Date()...,
+                    displayedComponents: isCalendar ? [.date] : [.date, .hourAndMinute]
+                )
+                .datePickerStyle(.compact)
+                .labelsHidden()
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                Button {
+                    saveScheduleTarget(project: project, task: task, target: schedulingTarget)
+                } label: {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(CloudTheme.checkGreen)
+                }
+                .buttonStyle(.plain)
+                .help(isCalendar ? "Save check-in date" : "Schedule notification")
+
+                Button {
+                    withAnimation(CloudTheme.springAnimation) {
+                        self.schedulingTarget = nil
+                    }
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(CloudTheme.textSecondary)
+                }
+                .buttonStyle(.plain)
+                .help("Cancel")
+            }
+            .padding(6)
+            .background(CloudTheme.surfaceBlue.opacity(0.7))
+            .clipShape(RoundedRectangle(cornerRadius: 7))
+        )
+    }
+
+    private func saveScheduleTarget(project: Project, task: TodoItem, target: ProjectTaskScheduleTarget) {
+        switch target.mode {
+        case .calendar:
+            guard let calendarManager else { return }
+            dataStore.setProjectTaskDueDate(project.id, taskID: task.id, date: scheduleDate, calendarManager: calendarManager)
+            withAnimation(CloudTheme.springAnimation) {
+                schedulingTarget = nil
+            }
+        case .notification:
+            guard let notificationManager else { return }
+            Task { @MainActor in
+                do {
+                    try await notificationManager.addNotification(
+                        title: task.title,
+                        body: "Project task in \(project.name)",
+                        scheduledDate: scheduleDate
+                    )
+                    projectTaskErrorMessage = nil
+                    withAnimation(CloudTheme.springAnimation) {
+                        schedulingTarget = nil
+                    }
+                } catch {
+                    projectTaskErrorMessage = error.localizedDescription
+                }
+            }
+        }
+    }
+
+    private func shortDateString(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "MMM d"
+        return formatter.string(from: date)
+    }
+
     private func addProject() {
         withAnimation(CloudTheme.springAnimation) {
-            dataStore.addProject(name: newProjectName)
+            if let project = dataStore.addProject(name: newProjectName) {
+                openProjectID = project.id
+                taskInputFocused = true
+            }
             newProjectName = ""
         }
     }
+
+    private func addTask(to project: Project) {
+        withAnimation(CloudTheme.springAnimation) {
+            dataStore.addTaskToProject(project.id, title: newTaskText)
+            newTaskText = ""
+        }
+    }
+
+    private func addDroppedProjectItem(_ payload: CloudDragPayload) {
+        let title = payload.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty else { return }
+
+        if let projectID = openProjectID,
+           dataStore.projects.contains(where: { $0.id == projectID }) {
+            guard !(payload.kind == .projectTask && payload.projectID == projectID) else { return }
+            withAnimation(CloudTheme.springAnimation) {
+                dataStore.addTaskToProject(projectID, title: title)
+                dataStore.deleteDraggedPayload(payload, calendarManager: calendarManager)
+            }
+            return
+        }
+
+        guard payload.kind != .project else { return }
+        withAnimation(CloudTheme.springAnimation) {
+            if let project = dataStore.addProject(name: title) {
+                openProjectID = project.id
+            }
+            dataStore.deleteDraggedPayload(payload, calendarManager: calendarManager)
+        }
+    }
+}
+
+private enum ProjectTaskScheduleMode: Equatable {
+    case calendar
+    case notification
+}
+
+private struct ProjectTaskScheduleTarget: Equatable {
+    let projectID: UUID
+    let taskID: UUID
+    let mode: ProjectTaskScheduleMode
 }

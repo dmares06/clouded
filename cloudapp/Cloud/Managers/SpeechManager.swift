@@ -23,7 +23,7 @@ final class SpeechManager: ObservableObject {
         isAuthorized = (speechStatus == .authorized && micStatus == .authorized)
     }
 
-    func requestPermission() {
+    func requestPermission(startRecordingAfterAuthorization: Bool = false) {
         // Request microphone access first, then speech recognition
         AVCaptureDevice.requestAccess(for: .audio) { [weak self] micGranted in
             guard micGranted else {
@@ -32,7 +32,11 @@ final class SpeechManager: ObservableObject {
             }
             SFSpeechRecognizer.requestAuthorization { status in
                 DispatchQueue.main.async {
-                    self?.isAuthorized = (status == .authorized)
+                    let authorized = (status == .authorized)
+                    self?.isAuthorized = authorized
+                    if authorized && startRecordingAfterAuthorization {
+                        self?.startRecording()
+                    }
                 }
             }
         }

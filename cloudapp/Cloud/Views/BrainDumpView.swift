@@ -1,7 +1,9 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct BrainDumpView: View {
     @ObservedObject var dataStore: DataStore
+    @ObservedObject var notificationManager: NotificationManager
     @StateObject private var speechManager = SpeechManager()
     @State private var manualText = ""
     @State private var openDumpID: UUID?
@@ -23,8 +25,13 @@ struct BrainDumpView: View {
         .onAppear {
             speechManager.onTranscriptReady = { text in
                 withAnimation(CloudTheme.springAnimation) {
-                    dataStore.addBrainDump(rawText: text)
+                    _ = dataStore.addBrainDump(rawText: text)
                 }
+            }
+        }
+        .onDrop(of: [UTType.plainText], isTargeted: nil) { providers in
+            CloudDragPayload.load(from: providers) { payload in
+                addDroppedDump(payload)
             }
         }
     }
@@ -102,7 +109,9 @@ struct BrainDumpView: View {
                     .foregroundStyle(CloudTheme.textPrimary)
                     .lineLimit(1...4)
                     .focused($textFocused)
-                    .onSubmit { saveDump() }
+                    .onSubmit {
+                        saveDump()
+                    }
 
                 if !currentText.isEmpty {
                     Image(systemName: "arrow.up.circle.fill")
@@ -196,6 +205,9 @@ struct BrainDumpView: View {
                 openDumpID = dump.id
             }
         }
+        .onDrag {
+            CloudDragPayload(kind: .brainDump, id: dump.id, text: dump.rawText).itemProvider
+        }
     }
 
     // MARK: - Dump Detail
@@ -257,6 +269,16 @@ struct BrainDumpView: View {
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(spacing: 4) {
                     if !dump.structuredItems.isEmpty {
+                        HStack(spacing: 6) {
+                            actionButton("All tasks", icon: "checklist") {
+                                dump.structuredItems.forEach { dataStore.convertDumpItemToTask($0) }
+                            }
+                            actionButton("Save note", icon: "note.text") {
+                                dataStore.addNote(content: dump.rawText)
+                            }
+                        }
+                        .padding(.bottom, 2)
+
                         ForEach(Array(dump.structuredItems.enumerated()), id: \.offset) { _, item in
                             HStack(alignment: .top, spacing: 6) {
                                 Circle()
@@ -269,16 +291,31 @@ struct BrainDumpView: View {
                                     .foregroundStyle(CloudTheme.textPrimary)
                                     .frame(maxWidth: .infinity, alignment: .leading)
 
-                                // Convert to task
-                                Image(systemName: "plus.circle")
-                                    .font(.system(size: 11))
-                                    .foregroundStyle(CloudTheme.accentBlue)
-                                    .contentShape(Circle())
-                                    .onTapGesture {
-                                        withAnimation(CloudTheme.springAnimation) {
-                                            dataStore.convertDumpItemToTask(item)
+                                HStack(spacing: 5) {
+                                    Image(systemName: "checkmark.circle")
+                                        .font(.system(size: 11))
+                                        .foregroundStyle(CloudTheme.accentBlue)
+                                        .contentShape(Circle())
+                                        .onTapGesture {
+                                            withAnimation(CloudTheme.springAnimation) {
+                                                dataStore.convertDumpItemToTask(item)
+                                            }
                                         }
-                                    }
+
+                                    Image(systemName: "bell")
+                                        .font(.system(size: 10))
+                                        .foregroundStyle(CloudTheme.textSecondary)
+                                        .contentShape(Circle())
+                                        .onTapGesture {
+                                            Task {
+                                                try? await notificationManager.addNotification(
+                                                    title: item,
+                                                    body: "From Brain Dump",
+                                                    scheduledDate: defaultReminderDate()
+                                                )
+                                            }
+                                        }
+                                }
                             }
                             .padding(.horizontal, 8)
                             .padding(.vertical, 5)
@@ -327,8 +364,17 @@ struct BrainDumpView: View {
         guard !text.isEmpty else { return }
 
         withAnimation(CloudTheme.springAnimation) {
-            dataStore.addBrainDump(rawText: text)
+            _ = dataStore.addBrainDump(rawText: text)
             manualText = ""
+        }
+    }
+
+    private func addDroppedDump(_ payload: CloudDragPayload) {
+        let rawText = payload.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !rawText.isEmpty, payload.kind != .brainDump else { return }
+        withAnimation(CloudTheme.springAnimation) {
+            _ = dataStore.addBrainDump(rawText: rawText)
+            dataStore.deleteDraggedPayload(payload)
         }
     }
 
@@ -343,5 +389,26 @@ struct BrainDumpView: View {
             formatter.dateFormat = "MMM d 'at' h:mm a"
         }
         return formatter.string(from: date)
+    }
+
+    private func actionButton(_ label: String, icon: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 4) {
+                Image(systemName: icon)
+                    .font(.system(size: 9, weight: .semibold))
+                Text(label)
+                    .font(.system(size: 9, weight: .bold))
+            }
+            .foregroundStyle(CloudTheme.accentBlue)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 5)
+            .background(CloudTheme.accentBlue.opacity(0.09))
+            .clipShape(RoundedRectangle(cornerRadius: 6))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func defaultReminderDate() -> Date {
+        Calendar.current.date(byAdding: .day, value: 1, to: Date()) ?? Date().addingTimeInterval(86400)
     }
 }

@@ -87,7 +87,7 @@ final class CalendarManager: ObservableObject {
 
     func fetchUpcomingEvents() {
         let now = Date()
-        let endDate = Calendar.current.date(byAdding: .day, value: 1, to: now) ?? now
+        let endDate = Calendar.current.date(byAdding: .day, value: 14, to: now) ?? now
 
         let predicate = eventStore.predicateForEvents(withStart: now, end: endDate, calendars: nil)
         let events = eventStore.events(matching: predicate)
@@ -107,13 +107,34 @@ final class CalendarManager: ObservableObject {
             }
     }
 
+    func events(on date: Date) -> [CalendarEvent] {
+        guard isAuthorizedForReading else { return [] }
+
+        let startDate = Calendar.current.startOfDay(for: date)
+        let endDate = Calendar.current.date(byAdding: .day, value: 1, to: startDate) ?? startDate
+        let predicate = eventStore.predicateForEvents(withStart: startDate, end: endDate, calendars: nil)
+
+        return eventStore.events(matching: predicate)
+            .sorted { $0.startDate < $1.startDate }
+            .map { event in
+                CalendarEvent(
+                    id: event.eventIdentifier,
+                    title: event.title ?? "Untitled",
+                    startDate: event.startDate,
+                    endDate: event.endDate,
+                    calendarColor: event.calendar.color,
+                    isAllDay: event.isAllDay
+                )
+            }
+    }
+
     /// Creates an all-day event on the given date. Returns the event identifier on success.
     func createAllDayEvent(title: String, date: Date) -> String? {
         let event = EKEvent(eventStore: eventStore)
         event.title = title
         event.isAllDay = true
         event.startDate = Calendar.current.startOfDay(for: date)
-        event.endDate = Calendar.current.startOfDay(for: date)
+        event.endDate = Calendar.current.date(byAdding: .day, value: 1, to: event.startDate) ?? event.startDate
         event.calendar = eventStore.defaultCalendarForNewEvents
 
         do {

@@ -33,8 +33,7 @@ extension View {
 
 struct DesktopTasksWidget: View {
     @ObservedObject var dataStore: DataStore
-    @State private var newTaskText = ""
-    @State private var isAdding = false
+    @Environment(\.widgetAccentColor) private var accentColor
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -42,7 +41,7 @@ struct DesktopTasksWidget: View {
             HStack(spacing: 6) {
                 Image(systemName: "cloud.fill")
                     .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(Color(hex: "#4FC3F7"))
+                    .foregroundStyle(accentColor)
 
                 Text("Tasks")
                     .font(.system(size: 12, weight: .bold, design: .rounded))
@@ -57,34 +56,9 @@ struct DesktopTasksWidget: View {
                         .foregroundStyle(.white)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
-                        .background(Color(hex: "#0288D1"))
+                        .background(accentColor.opacity(0.85))
                         .clipShape(Capsule())
                 }
-
-                Button(action: { withAnimation(.easeOut(duration: 0.2)) { isAdding.toggle() } }) {
-                    Image(systemName: "plus.circle.fill")
-                        .font(.system(size: 14))
-                        .foregroundStyle(Color(hex: "#4FC3F7"))
-                }
-                .buttonStyle(.plain)
-            }
-
-            if isAdding {
-                TextField("New task…", text: $newTaskText)
-                    .textFieldStyle(.plain)
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(.white)
-                    .padding(6)
-                    .background(Color.white.opacity(0.08))
-                    .clipShape(RoundedRectangle(cornerRadius: 6))
-                    .focusedOnAppear()
-                    .onSubmit {
-                        let trimmed = newTaskText.trimmingCharacters(in: .whitespaces)
-                        guard !trimmed.isEmpty else { return }
-                        dataStore.addTodo(title: trimmed)
-                        newTaskText = ""
-                        withAnimation(.easeOut(duration: 0.2)) { isAdding = false }
-                    }
             }
 
             Divider().overlay(Color.white.opacity(0.1))
@@ -97,7 +71,7 @@ struct DesktopTasksWidget: View {
                     VStack(spacing: 4) {
                         Image(systemName: "cloud.sun")
                             .font(.system(size: 18))
-                            .foregroundStyle(Color(hex: "#4FC3F7"))
+                            .foregroundStyle(accentColor)
                         Text("Clear skies!")
                             .font(.system(size: 10, weight: .medium))
                             .foregroundStyle(.white.opacity(0.5))
@@ -148,7 +122,7 @@ struct DesktopTasksWidget: View {
                 RoundedRectangle(cornerRadius: 16)
                     .fill(
                         LinearGradient(
-                            colors: [Color(hex: "#0288D1").opacity(0.15), Color.clear],
+                            colors: [accentColor.opacity(0.15), Color.clear],
                             startPoint: .topLeading,
                             endPoint: .bottomTrailing
                         )
@@ -159,7 +133,7 @@ struct DesktopTasksWidget: View {
             RoundedRectangle(cornerRadius: 16)
                 .stroke(
                     LinearGradient(
-                        colors: [Color(hex: "#4FC3F7").opacity(0.3), Color(hex: "#0288D1").opacity(0.1)],
+                        colors: [accentColor.opacity(0.3), accentColor.opacity(0.1)],
                         startPoint: .topLeading,
                         endPoint: .bottomTrailing
                     ),
@@ -167,7 +141,7 @@ struct DesktopTasksWidget: View {
                 )
         )
         .clipShape(RoundedRectangle(cornerRadius: 16))
-        .shadow(color: Color(hex: "#0288D1").opacity(0.2), radius: 12, x: 0, y: 4)
+        .shadow(color: accentColor.opacity(0.2), radius: 12, x: 0, y: 4)
     }
 }
 
@@ -175,8 +149,13 @@ struct DesktopTasksWidget: View {
 
 struct DesktopNotesWidget: View {
     @ObservedObject var dataStore: DataStore
+    @Environment(\.widgetAccentColor) private var accentColor
+    var notificationManager: NotificationManager?
     @State private var newNoteText = ""
     @State private var isAdding = false
+    @State private var showingNotificationSheet: UUID?
+    @State private var notificationDate = Date().addingTimeInterval(3600) // Default 1 hour from now
+    private let reminderPrefix = "[Reminder] "
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -184,37 +163,41 @@ struct DesktopNotesWidget: View {
             HStack(spacing: 6) {
                 Image(systemName: "note.text")
                     .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(Color(hex: "#FFA726"))
+                    .foregroundStyle(accentColor)
                 Text("Notes")
                     .font(.system(size: 12, weight: .bold, design: .rounded))
-                    .foregroundStyle(Color(hex: "#FFA726"))
+                    .foregroundStyle(accentColor)
                 Spacer()
 
                 Button(action: { withAnimation(.easeOut(duration: 0.2)) { isAdding.toggle() } }) {
                     Image(systemName: "plus.circle.fill")
                         .font(.system(size: 14))
-                        .foregroundStyle(Color(hex: "#FFA726"))
+                        .foregroundStyle(accentColor)
                 }
                 .buttonStyle(.plain)
             }
 
             if isAdding {
-                TextField("New note…", text: $newNoteText)
-                    .textFieldStyle(.plain)
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(.white)
-                    .padding(6)
-                    .background(Color.white.opacity(0.08))
-                    .clipShape(RoundedRectangle(cornerRadius: 6))
-                    .focusedOnAppear()
-                    .onSubmit {
-                        let trimmed = newNoteText.trimmingCharacters(in: .whitespaces)
+                SubmitTextField(
+                    placeholder: "New note...",
+                    text: $newNoteText,
+                    font: .systemFont(ofSize: 11, weight: .medium),
+                    textColor: .white,
+                    placeholderColor: .secondaryLabelColor,
+                    minHeight: 20,
+                    onSubmit: {
+                        let trimmed = newNoteText.trimmingCharacters(in: .whitespacesAndNewlines)
                         guard !trimmed.isEmpty else { return }
                         let note = dataStore.addNote()
                         dataStore.updateNote(note, content: trimmed)
                         newNoteText = ""
                         withAnimation(.easeOut(duration: 0.2)) { isAdding = false }
                     }
+                )
+                    .padding(6)
+                    .background(Color.white.opacity(0.08))
+                    .clipShape(RoundedRectangle(cornerRadius: 6))
+                    .focusedOnAppear()
             }
 
             Divider().overlay(Color.white.opacity(0.1))
@@ -227,15 +210,30 @@ struct DesktopNotesWidget: View {
                     .foregroundStyle(.white.opacity(0.4))
             } else {
                 ForEach(Array(recentNotes)) { note in
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(note.content)
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundStyle(.white.opacity(0.85))
-                            .lineLimit(2)
+                    HStack(alignment: .top, spacing: 6) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(strippedReminderPrefix(from: note.content))
+                                .font(.system(size: 11, weight: .medium))
+                                .foregroundStyle(.white.opacity(0.85))
+                                .lineLimit(2)
 
-                        Text(note.updatedAt, style: .relative)
-                            .font(.system(size: 8))
-                            .foregroundStyle(.white.opacity(0.3))
+                            Text(note.updatedAt, style: .relative)
+                                .font(.system(size: 8))
+                                .foregroundStyle(.white.opacity(0.3))
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        
+                        if notificationManager != nil {
+                            Button(action: {
+                                showingNotificationSheet = note.id
+                                notificationDate = Date().addingTimeInterval(3600)
+                            }) {
+                                Image(systemName: "bell.badge")
+                                    .font(.system(size: 10, weight: .medium))
+                                    .foregroundStyle(accentColor.opacity(0.7))
+                            }
+                            .buttonStyle(.plain)
+                        }
                     }
                     .padding(.vertical, 2)
                 }
@@ -252,7 +250,7 @@ struct DesktopNotesWidget: View {
                 RoundedRectangle(cornerRadius: 16)
                     .fill(
                         LinearGradient(
-                            colors: [Color(hex: "#FFA726").opacity(0.08), Color.clear],
+                            colors: [accentColor.opacity(0.1), Color.clear],
                             startPoint: .topLeading,
                             endPoint: .bottomTrailing
                         )
@@ -261,10 +259,58 @@ struct DesktopNotesWidget: View {
         )
         .overlay(
             RoundedRectangle(cornerRadius: 16)
-                .stroke(Color(hex: "#FFA726").opacity(0.2), lineWidth: 1)
+                .stroke(accentColor.opacity(0.22), lineWidth: 1)
         )
         .clipShape(RoundedRectangle(cornerRadius: 16))
         .shadow(color: .black.opacity(0.2), radius: 10, x: 0, y: 4)
+        .sheet(item: Binding(
+            get: { showingNotificationSheet.flatMap { id in dataStore.notes.first(where: { $0.id == id }) } },
+            set: { showingNotificationSheet = $0?.id }
+        )) { note in
+            NotificationSheetView(
+                note: note,
+                notificationDate: $notificationDate,
+                onSave: {
+                    createNotification(for: note)
+                    showingNotificationSheet = nil
+                },
+                onCancel: {
+                    showingNotificationSheet = nil
+                }
+            )
+        }
+    }
+    
+    private func createNotification(for note: NoteItem) {
+        guard let notificationManager = notificationManager else { return }
+        let trimmedContent = strippedReminderPrefix(from: note.content).trimmingCharacters(in: .whitespacesAndNewlines)
+        let title = trimmedContent
+            .components(separatedBy: .newlines)
+            .first?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let notificationTitle = (title?.isEmpty == false) ? title! : "Note Reminder"
+        
+        Task { @MainActor in
+            do {
+                try await notificationManager.addNotification(
+                    title: notificationTitle,
+                    body: trimmedContent,
+                    scheduledDate: notificationDate
+                )
+                if !note.content.hasPrefix(reminderPrefix) {
+                    dataStore.updateNote(note, content: "\(reminderPrefix)\(trimmedContent)")
+                }
+            } catch {
+                print("Failed to create notification: \(error)")
+            }
+        }
+    }
+
+    private func strippedReminderPrefix(from content: String) -> String {
+        if content.hasPrefix(reminderPrefix) {
+            return String(content.dropFirst(reminderPrefix.count))
+        }
+        return content
     }
 }
 
@@ -272,16 +318,17 @@ struct DesktopNotesWidget: View {
 
 struct DesktopBrainDumpWidget: View {
     @ObservedObject var dataStore: DataStore
+    @Environment(\.widgetAccentColor) private var accentColor
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
                 Image(systemName: "brain.head.profile")
                     .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(Color(hex: "#AB47BC"))
+                    .foregroundStyle(accentColor)
                 Text("Brain Dump")
                     .font(.system(size: 12, weight: .bold, design: .rounded))
-                    .foregroundStyle(Color(hex: "#AB47BC"))
+                    .foregroundStyle(accentColor)
                 Spacer()
 
                 let count = dataStore.brainDumps.count
@@ -291,7 +338,7 @@ struct DesktopBrainDumpWidget: View {
                         .foregroundStyle(.white)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
-                        .background(Color(hex: "#AB47BC"))
+                        .background(accentColor.opacity(0.85))
                         .clipShape(Capsule())
                 }
             }
@@ -305,7 +352,7 @@ struct DesktopBrainDumpWidget: View {
                     VStack(spacing: 4) {
                         Image(systemName: "brain")
                             .font(.system(size: 18))
-                            .foregroundStyle(Color(hex: "#AB47BC"))
+                            .foregroundStyle(accentColor)
                         Text("No dumps yet")
                             .font(.system(size: 10, weight: .medium))
                             .foregroundStyle(.white.opacity(0.5))
@@ -340,7 +387,7 @@ struct DesktopBrainDumpWidget: View {
                 RoundedRectangle(cornerRadius: 16)
                     .fill(
                         LinearGradient(
-                            colors: [Color(hex: "#AB47BC").opacity(0.1), Color.clear],
+                            colors: [accentColor.opacity(0.1), Color.clear],
                             startPoint: .topLeading,
                             endPoint: .bottomTrailing
                         )
@@ -349,7 +396,7 @@ struct DesktopBrainDumpWidget: View {
         )
         .overlay(
             RoundedRectangle(cornerRadius: 16)
-                .stroke(Color(hex: "#AB47BC").opacity(0.2), lineWidth: 1)
+                .stroke(accentColor.opacity(0.22), lineWidth: 1)
         )
         .clipShape(RoundedRectangle(cornerRadius: 16))
         .shadow(color: .black.opacity(0.2), radius: 10, x: 0, y: 4)
@@ -360,16 +407,17 @@ struct DesktopBrainDumpWidget: View {
 
 struct DesktopProjectsWidget: View {
     @ObservedObject var dataStore: DataStore
+    @Environment(\.widgetAccentColor) private var accentColor
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
                 Image(systemName: "folder.fill")
                     .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(Color(hex: "#66BB6A"))
+                    .foregroundStyle(accentColor)
                 Text("Projects")
                     .font(.system(size: 12, weight: .bold, design: .rounded))
-                    .foregroundStyle(Color(hex: "#66BB6A"))
+                    .foregroundStyle(accentColor)
                 Spacer()
 
                 let count = dataStore.projects.count
@@ -379,7 +427,7 @@ struct DesktopProjectsWidget: View {
                         .foregroundStyle(.white)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
-                        .background(Color(hex: "#66BB6A"))
+                        .background(accentColor.opacity(0.85))
                         .clipShape(Capsule())
                 }
             }
@@ -393,7 +441,7 @@ struct DesktopProjectsWidget: View {
                     VStack(spacing: 4) {
                         Image(systemName: "folder")
                             .font(.system(size: 18))
-                            .foregroundStyle(Color(hex: "#66BB6A"))
+                            .foregroundStyle(accentColor)
                         Text("No projects yet")
                             .font(.system(size: 10, weight: .medium))
                             .foregroundStyle(.white.opacity(0.5))
@@ -413,10 +461,10 @@ struct DesktopProjectsWidget: View {
 
                         Text("\(project.activeCount)/\(project.totalCount)")
                             .font(.system(size: 9, weight: .bold))
-                            .foregroundStyle(Color(hex: "#66BB6A"))
+                            .foregroundStyle(accentColor)
                             .padding(.horizontal, 5)
                             .padding(.vertical, 1)
-                            .background(Color(hex: "#66BB6A").opacity(0.2))
+                            .background(accentColor.opacity(0.2))
                             .clipShape(Capsule())
                     }
                 }
@@ -433,7 +481,7 @@ struct DesktopProjectsWidget: View {
                 RoundedRectangle(cornerRadius: 16)
                     .fill(
                         LinearGradient(
-                            colors: [Color(hex: "#66BB6A").opacity(0.1), Color.clear],
+                            colors: [accentColor.opacity(0.1), Color.clear],
                             startPoint: .topLeading,
                             endPoint: .bottomTrailing
                         )
@@ -442,7 +490,7 @@ struct DesktopProjectsWidget: View {
         )
         .overlay(
             RoundedRectangle(cornerRadius: 16)
-                .stroke(Color(hex: "#66BB6A").opacity(0.2), lineWidth: 1)
+                .stroke(accentColor.opacity(0.22), lineWidth: 1)
         )
         .clipShape(RoundedRectangle(cornerRadius: 16))
         .shadow(color: .black.opacity(0.2), radius: 10, x: 0, y: 4)
@@ -453,6 +501,7 @@ struct DesktopProjectsWidget: View {
 
 struct DesktopCalendarWidget: View {
     @ObservedObject var calendarManager: CalendarManager
+    @Environment(\.widgetAccentColor) private var accentColor
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -461,7 +510,7 @@ struct DesktopCalendarWidget: View {
                 VStack(alignment: .leading, spacing: 0) {
                     Text(dayOfWeek.uppercased())
                         .font(.system(size: 9, weight: .bold))
-                        .foregroundStyle(Color(hex: "#4FC3F7"))
+                        .foregroundStyle(accentColor)
                     Text("\(dayNumber)")
                         .font(.system(size: 24, weight: .bold, design: .rounded))
                         .foregroundStyle(.white)
@@ -471,7 +520,7 @@ struct DesktopCalendarWidget: View {
 
                 Image(systemName: "calendar")
                     .font(.system(size: 12))
-                    .foregroundStyle(Color(hex: "#4FC3F7").opacity(0.6))
+                    .foregroundStyle(accentColor.opacity(0.6))
             }
 
             Divider().overlay(Color.white.opacity(0.1))
@@ -504,7 +553,7 @@ struct DesktopCalendarWidget: View {
 
                             Text(event.relativeTimeString)
                                 .font(.system(size: 8, weight: .semibold))
-                                .foregroundStyle(Color(hex: "#4FC3F7"))
+                                .foregroundStyle(accentColor)
                         }
                     }
                 }
@@ -525,7 +574,7 @@ struct DesktopCalendarWidget: View {
                 RoundedRectangle(cornerRadius: 16)
                     .fill(
                         LinearGradient(
-                            colors: [Color(hex: "#4FC3F7").opacity(0.08), Color.clear],
+                            colors: [accentColor.opacity(0.1), Color.clear],
                             startPoint: .topLeading,
                             endPoint: .bottomTrailing
                         )
@@ -534,7 +583,7 @@ struct DesktopCalendarWidget: View {
         )
         .overlay(
             RoundedRectangle(cornerRadius: 16)
-                .stroke(Color(hex: "#4FC3F7").opacity(0.15), lineWidth: 1)
+                .stroke(accentColor.opacity(0.18), lineWidth: 1)
         )
         .clipShape(RoundedRectangle(cornerRadius: 16))
         .shadow(color: .black.opacity(0.2), radius: 10, x: 0, y: 4)
@@ -548,5 +597,140 @@ struct DesktopCalendarWidget: View {
 
     private var dayNumber: Int {
         Calendar.current.component(.day, from: Date())
+    }
+}
+// MARK: - Desktop Notifications Widget
+
+struct DesktopNotificationsWidget: View {
+    @ObservedObject var notificationManager: NotificationManager
+    @Environment(\.widgetAccentColor) private var accentColor
+    @State private var showAddSheet = false
+    
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            // Header
+            HStack(spacing: 6) {
+                Image(systemName: "bell.fill")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(accentColor)
+                
+                Text("Notifications")
+                    .font(.system(size: 12, weight: .bold, design: .rounded))
+                    .foregroundStyle(.white)
+                
+                Spacer()
+                
+                let activeCount = notificationManager.notifications.filter { $0.isEnabled }.count
+                if activeCount > 0 {
+                    Text("\(activeCount)")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(accentColor.opacity(0.85))
+                        .clipShape(Capsule())
+                }
+                
+                Button(action: { showAddSheet.toggle() }) {
+                    Image(systemName: "plus.circle.fill")
+                        .font(.system(size: 14))
+                        .foregroundStyle(accentColor)
+                }
+                .buttonStyle(.plain)
+            }
+            
+            Divider().overlay(Color.white.opacity(0.1))
+            
+            // Notifications list
+            let upcoming = notificationManager.notifications
+                .filter { $0.isEnabled && $0.nextFireDate != nil }
+                .sorted { ($0.nextFireDate ?? .distantFuture) < ($1.nextFireDate ?? .distantFuture) }
+                .prefix(5)
+            
+            if upcoming.isEmpty {
+                HStack {
+                    Spacer()
+                    VStack(spacing: 4) {
+                        Image(systemName: "bell.slash")
+                            .font(.system(size: 18))
+                            .foregroundStyle(accentColor)
+                        Text("No notifications")
+                            .font(.system(size: 10, weight: .medium))
+                            .foregroundStyle(.white.opacity(0.5))
+                    }
+                    Spacer()
+                }
+                .padding(.vertical, 8)
+            } else {
+                ForEach(Array(upcoming)) { notification in
+                    HStack(spacing: 8) {
+                        Image(systemName: "bell")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.white.opacity(0.35))
+                        
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(notification.title)
+                                .font(.system(size: 11, weight: .medium))
+                                .foregroundStyle(.white.opacity(0.9))
+                                .lineLimit(1)
+                            
+                            if let nextDate = notification.nextFireDate {
+                                Text(formatTime(nextDate))
+                                    .font(.system(size: 9, weight: .medium))
+                                    .foregroundStyle(accentColor)
+                            }
+                        }
+                        
+                        Spacer()
+                        
+                        if notification.isRecurring {
+                            Image(systemName: "repeat")
+                                .font(.system(size: 9))
+                                .foregroundStyle(.white.opacity(0.4))
+                        }
+                    }
+                }
+            }
+            
+            Spacer(minLength: 0)
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(
+            ZStack {
+                RoundedRectangle(cornerRadius: 16)
+                    .fill(Color(red: 0.08, green: 0.12, blue: 0.22).opacity(0.85))
+                RoundedRectangle(cornerRadius: 16)
+                    .fill(
+                        LinearGradient(
+                            colors: [accentColor.opacity(0.1), Color.clear],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                    )
+            }
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 16)
+                .stroke(accentColor.opacity(0.18), lineWidth: 1)
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 16))
+        .shadow(color: .black.opacity(0.2), radius: 10, x: 0, y: 4)
+    }
+    
+    private func formatTime(_ date: Date) -> String {
+        let calendar = Calendar.current
+        let formatter = DateFormatter()
+        
+        if calendar.isDateInToday(date) {
+            formatter.dateFormat = "h:mm a"
+            return "Today at " + formatter.string(from: date)
+        } else if calendar.isDateInTomorrow(date) {
+            formatter.dateFormat = "h:mm a"
+            return "Tomorrow " + formatter.string(from: date)
+        } else {
+            formatter.dateFormat = "MMM d, h:mm a"
+            return formatter.string(from: date)
+        }
     }
 }

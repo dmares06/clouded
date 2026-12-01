@@ -6,6 +6,8 @@
 # Xcode
 cloudapp/build/
 cloudapp/DerivedData/
+cloudapp/*.app/
+cloudapp/Untitled.swift
 *.xcuserdata/
 *.xcworkspace/xcuserdata/
 *.pbxuser

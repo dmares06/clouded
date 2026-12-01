@@ -64,6 +64,18 @@ struct StatsView: View {
                         color: CloudTheme.accentBlue
                     )
                     statCard(
+                        icon: "target",
+                        label: "Goals Completed",
+                        value: "\(stats.goalsCompleted)",
+                        color: Color(hex: "#66BB6A")
+                    )
+                    statCard(
+                        icon: "sparkles",
+                        label: "Goals Created",
+                        value: "\(stats.goalsCreated)",
+                        color: Color(hex: "#42A5F5")
+                    )
+                    statCard(
                         icon: "note.text",
                         label: "Notes Created",
                         value: "\(stats.notesCreated)",
@@ -105,14 +117,14 @@ struct StatsView: View {
                             color: CloudTheme.accentBlue
                         )
                         liveStatPill(
+                            label: "Goals",
+                            value: "\(dataStore.goals.filter { !$0.isCompleted }.count)",
+                            color: Color(hex: "#66BB6A")
+                        )
+                        liveStatPill(
                             label: "Projects",
                             value: "\(dataStore.projects.count)",
                             color: CloudTheme.primaryBlue
-                        )
-                        liveStatPill(
-                            label: "Notes",
-                            value: "\(dataStore.notes.count)",
-                            color: Color(hex: "#FFA726")
                         )
                         liveStatPill(
                             label: "Sessions",

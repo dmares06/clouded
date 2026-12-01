@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct TodoListView: View {
     @ObservedObject var dataStore: DataStore
@@ -56,10 +57,11 @@ struct TodoListView: View {
                         .font(.system(size: 15))
                         .foregroundStyle(CloudTheme.gradient)
 
-                    TextField("Add a task...", text: $newTaskText)
+                    TextField("Add a task...", text: $newTaskText, axis: .vertical)
                         .textFieldStyle(.plain)
                         .font(.system(size: 13, weight: .medium))
                         .foregroundStyle(CloudTheme.textPrimary)
+                        .lineLimit(1...4)
                         .focused($isInputFocused)
                         .onSubmit { addTask() }
 
@@ -83,6 +85,7 @@ struct TodoListView: View {
                                 showNewTaskDatePicker.toggle()
                             }
                         }
+                        .help("Choose calendar date")
 
                     // Category selector button
                     categoryButton
@@ -139,6 +142,11 @@ struct TodoListView: View {
                     .font(.system(size: 9, weight: .medium))
                     .foregroundStyle(CloudTheme.textSecondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .onDrop(of: [UTType.plainText], isTargeted: nil) { providers in
+            CloudDragPayload.load(from: providers) { payload in
+                addDroppedTask(payload)
             }
         }
     }
@@ -311,6 +319,7 @@ struct TodoListView: View {
                                 datePickerTaskID = datePickerTaskID == todo.id ? nil : todo.id
                             }
                         }
+                        .help("Add to calendar")
 
                     // Category color dot
                     if let cat = dataStore.category(for: todo.categoryID) {
@@ -324,9 +333,10 @@ struct TodoListView: View {
                         .foregroundStyle(CloudTheme.accentBlue.opacity(0.4))
                         .onTapGesture {
                             withAnimation(CloudTheme.springAnimation) {
-                                dataStore.deleteTodo(todo)
+                                dataStore.deleteTodo(todo, calendarManager: calendarManager)
                             }
                         }
+                        .help("Delete task")
                 }
             }
         }
@@ -350,6 +360,9 @@ struct TodoListView: View {
                 }
             }
         }
+        .onDrag {
+            CloudDragPayload(kind: .task, id: todo.id, text: todo.title).itemProvider
+        }
     }
 
     private static func shortDateString(_ date: Date) -> String {
@@ -367,6 +380,15 @@ struct TodoListView: View {
             newTaskText = ""
             newTaskDueDate = nil
             showNewTaskDatePicker = false
+        }
+    }
+
+    private func addDroppedTask(_ payload: CloudDragPayload) {
+        let title = payload.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty, payload.kind != .task else { return }
+        withAnimation(CloudTheme.springAnimation) {
+            _ = dataStore.addTodo(title: title, categoryID: selectedCategoryID)
+            dataStore.deleteDraggedPayload(payload, calendarManager: calendarManager)
         }
     }
 }
