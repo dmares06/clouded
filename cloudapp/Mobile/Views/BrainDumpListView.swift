@@ -1,11 +1,14 @@
 import SwiftUI
 
-/// Type (or dictate with the keyboard mic) everything on your mind; Clouded splits it into
-/// separate items you can turn into tasks.
+/// Type or dictate everything on your mind; Clouded splits it into separate items you can turn
+/// into tasks. Dates in an item ("call mom Friday") become the task's due date.
 struct BrainDumpListView: View {
     @EnvironmentObject private var store: DataStore
     @State private var draft = ""
     @State private var expanded: Set<UUID> = []
+    @StateObject private var speech = SpeechCapture()
+    /// What was typed before dictation started, so spoken words are appended to it.
+    @State private var draftBeforeDictation = ""
     @FocusState private var isComposing: Bool
 
     var body: some View {
@@ -13,7 +16,7 @@ struct BrainDumpListView: View {
             Section {
                 composer
             } footer: {
-                Text("Tip: tap the mic on the keyboard to talk it out. Each sentence becomes an item.")
+                Text("Tap Dictate to talk it out. Each sentence becomes an item, and dates like “Friday at 3pm” become due dates.")
             }
 
             if store.brainDumps.isEmpty {
@@ -47,6 +50,11 @@ struct BrainDumpListView: View {
             }
         }
         .scrollContentBackground(.hidden)
+        .onChange(of: speech.transcript) { _, spoken in
+            guard !spoken.isEmpty else { return }
+            draft = [draftBeforeDictation, spoken].filter { !$0.isEmpty }.joined(separator: " ")
+        }
+        .onDisappear { speech.stop() }
         .toolbar {
             ToolbarItem(placement: .keyboard) {
                 HStack {
@@ -62,7 +70,13 @@ struct BrainDumpListView: View {
             TextField("What's on your mind?", text: $draft, axis: .vertical)
                 .lineLimit(3...10)
                 .focused($isComposing)
+            if let message = speech.errorMessage {
+                Text(message)
+                    .font(.caption)
+                    .foregroundStyle(CloudTheme.dangerRed)
+            }
             HStack {
+                DictationButton(speech: speech) { draftBeforeDictation = draft }
                 Spacer()
                 Button(action: capture) {
                     Label("Capture", systemImage: "sparkles")
@@ -88,9 +102,18 @@ struct BrainDumpListView: View {
 
     private func itemRow(_ item: String) -> some View {
         let isTask = hasTask(titled: item)
+        let parsed = SmartCapture.parse(item)
         return HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Text(item)
-                .foregroundStyle(CloudTheme.textPrimary)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(item)
+                    .foregroundStyle(CloudTheme.textPrimary)
+                if let due = parsed.dueDate {
+                    Label(DueLabel.text(for: due, hasTime: parsed.hasDueTime), systemImage: "calendar")
+                        .labelStyle(CompactLabelStyle())
+                        .font(.caption)
+                        .foregroundStyle(CloudTheme.textSecondary)
+                }
+            }
             Spacer(minLength: 8)
             Button {
                 withAnimation(CloudTheme.springAnimation) { store.convertDumpItemToTask(item) }
@@ -106,6 +129,7 @@ struct BrainDumpListView: View {
     }
 
     private func capture() {
+        speech.stop()
         guard let dump = store.addBrainDump(rawText: draft) else { return }
         draft = ""
         isComposing = false
@@ -121,7 +145,9 @@ struct BrainDumpListView: View {
     }
 
     private func hasTask(titled title: String) -> Bool {
-        store.todos.contains { $0.title.caseInsensitiveCompare(title) == .orderedSame }
+        // Tasks are saved without the date words, so compare against the parsed title.
+        let taskTitle = SmartCapture.parse(title).title
+        return store.todos.contains { $0.title.caseInsensitiveCompare(taskTitle) == .orderedSame }
     }
 
     private func expansion(for id: UUID) -> Binding<Bool> {

@@ -23,6 +23,10 @@ final class FocusTimer: ObservableObject {
     @Published var focusMinutes: Int {
         didSet { defaults.set(focusMinutes, forKey: Keys.minutes) }
     }
+    /// The task this session is for. Its finished minutes are logged against that task.
+    @Published var focusTaskID: UUID? {
+        didSet { defaults.set(focusTaskID?.uuidString, forKey: Keys.taskID) }
+    }
 
     let breakMinutes = 5
 
@@ -38,6 +42,7 @@ final class FocusTimer: ObservableObject {
         static let paused = "focus_paused_remaining"
         static let title = "focus_title"
         static let minutes = "focus_minutes"
+        static let taskID = "focus_task_id"
     }
 
     init(dataStore: DataStore) {
@@ -45,6 +50,7 @@ final class FocusTimer: ObservableObject {
         focusTitle = defaults.string(forKey: Keys.title) ?? ""
         let savedMinutes = defaults.integer(forKey: Keys.minutes)
         focusMinutes = savedMinutes > 0 ? savedMinutes : 25
+        focusTaskID = defaults.string(forKey: Keys.taskID).flatMap(UUID.init(uuidString:))
         restore()
     }
 
@@ -67,6 +73,31 @@ final class FocusTimer: ObservableObject {
     // MARK: - Controls
 
     func start() {
+        begin(replacingLiveActivity: false)
+    }
+
+    /// Starts a fresh focus session on `task`, replacing whatever was running.
+    func start(task: TodoItem) {
+        cancelCompletion()
+        isBreak = false
+        phase = .idle
+        pausedRemaining = nil
+        focusTitle = task.title
+        focusTaskID = task.id
+        begin(replacingLiveActivity: true)
+    }
+
+    /// Points the next session at `task`, or at nothing in particular.
+    func selectTask(_ task: TodoItem?) {
+        focusTaskID = task?.id
+        if let task { focusTitle = task.title }
+    }
+
+    private func begin(replacingLiveActivity: Bool) {
+        // Don't keep logging time to a task that has since been finished or deleted.
+        if let focusTaskID, !dataStore.todos.contains(where: { $0.id == focusTaskID && !$0.isCompleted }) {
+            self.focusTaskID = nil
+        }
         let seconds = phase == .paused ? (pausedRemaining ?? sessionMinutes * 60) : sessionMinutes * 60
         let end = Date().addingTimeInterval(TimeInterval(seconds))
         phase = .running
@@ -74,7 +105,11 @@ final class FocusTimer: ObservableObject {
         pausedRemaining = nil
         persist()
         scheduleCompletion(at: end)
-        Task { await updateLiveActivity() }
+        Task {
+            // A Live Activity's title is fixed when it starts, so a new task needs a new activity.
+            if replacingLiveActivity { await endLiveActivity() }
+            await updateLiveActivity()
+        }
     }
 
     func pause() {
@@ -115,6 +150,9 @@ final class FocusTimer: ObservableObject {
     private func complete() {
         if !isBreak {
             dataStore.recordFocusSession(minutes: focusMinutes)
+            if let focusTaskID {
+                dataStore.addFocusMinutes(focusMinutes, toTask: focusTaskID)
+            }
         }
         cancelCompletion()
         phase = .idle

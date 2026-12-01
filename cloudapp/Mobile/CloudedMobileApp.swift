@@ -4,7 +4,7 @@ import UIKit
 @main
 struct CloudedMobileApp: App {
     @UIApplicationDelegateAdaptor(MobileAppDelegate.self) private var appDelegate
-    @StateObject private var model = AppModel()
+    @StateObject private var model = AppModel.shared
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {
@@ -15,10 +15,9 @@ struct CloudedMobileApp: App {
                 .environmentObject(model.syncStatus)
                 .environmentObject(model.focusTimer)
                 .environmentObject(model.calendar)
+                .environmentObject(model.router)
+                .environmentObject(model.reminders)
                 .tint(CloudTheme.accentBlue)
-                // Clouded's palette is light-only (matching the Mac app); without this, Dark Mode
-                // turns system text and list rows dark on top of the light cards.
-                .preferredColorScheme(.light)
         }
         .onChange(of: scenePhase) { _, phase in
             switch phase {
@@ -27,16 +26,36 @@ struct CloudedMobileApp: App {
             default: break
             }
         }
+        // iOS wakes the app now and then to sync, so widget edits reach the Mac without opening Clouded.
+        .backgroundTask(.appRefresh(AppModel.refreshTaskID)) {
+            await AppModel.shared.scheduleBackgroundRefresh()
+            await AppModel.shared.backgroundSync()
+        }
     }
 }
 
-/// Registers for the silent pushes CloudKit sends when another device changes data.
 final class MobileAppDelegate: NSObject, UIApplicationDelegate {
     func application(
         _ application: UIApplication,
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
     ) -> Bool {
+        // Create the model before anything else, so its notification handler is in place
+        // when a reminder button launches the app in the background.
+        _ = AppModel.shared
+        // Silent pushes from iCloud arrive when another device changes data.
         application.registerForRemoteNotifications()
         return true
+    }
+
+    /// A silent push means the Mac changed something: sync both ways while the app is awake.
+    func application(
+        _ application: UIApplication,
+        didReceiveRemoteNotification userInfo: [AnyHashable: Any],
+        fetchCompletionHandler completionHandler: @escaping (UIBackgroundFetchResult) -> Void
+    ) {
+        Task { @MainActor in
+            await AppModel.shared.backgroundSync()
+            completionHandler(.newData)
+        }
     }
 }

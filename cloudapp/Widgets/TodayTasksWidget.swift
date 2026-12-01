@@ -47,7 +47,7 @@ struct TodayTasksWidgetView: View {
                 }
             } else {
                 ForEach(due.prefix(2)) { row in
-                    taskLine(row.title, overdue: row.isOverdue)
+                    taskLine(lineText(row), overdue: row.isOverdue)
                 }
             }
         }
@@ -64,6 +64,12 @@ struct TodayTasksWidgetView: View {
                 .font(.caption)
                 .lineLimit(1)
         }
+    }
+
+    /// Timed tasks lead with their time: "3:00 PM Call the bank".
+    private func lineText(_ row: ProgressSnapshot.TaskRow) -> String {
+        guard row.hasDueTime, let due = row.dueDate, Calendar.current.isDateInToday(due) else { return row.title }
+        return "\(due.formatted(date: .omitted, time: .shortened)) \(row.title)"
     }
 
     private var headerText: String {

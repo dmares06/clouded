@@ -8,6 +8,14 @@ struct ProgressSnapshot {
         let dueDate: Date?
         let colorHex: String?
         let isOverdue: Bool
+        /// `true` when `dueDate` includes a time of day.
+        var hasDueTime = false
+        var repeats = false
+        var focusMinutes = 0
+
+        var dueLabel: String? {
+            dueDate.map { DueLabel.text(for: $0, hasTime: hasDueTime) }
+        }
     }
 
     struct GoalRow: Identifiable, Equatable {
@@ -68,13 +76,16 @@ struct ProgressSnapshot {
                 title: todo.title,
                 dueDate: todo.dueDate,
                 colorHex: todo.categoryID.flatMap { colors[$0] },
-                isOverdue: (todo.dueDate ?? .distantFuture) < startOfToday
+                isOverdue: todo.isOverdue(at: now, calendar: calendar),
+                hasDueTime: todo.hasDueTime,
+                repeats: todo.recurrence != nil,
+                focusMinutes: todo.focusMinutes
             )
         }
 
         func urgency(_ row: TaskRow) -> Int {
             guard let due = row.dueDate else { return 2 }
-            if due < startOfToday { return 0 }
+            if row.isOverdue || due < startOfToday { return 0 }
             return due < startOfTomorrow ? 1 : 3
         }
 
@@ -126,7 +137,7 @@ struct ProgressSnapshot {
             date: Date(),
             openTasks: [
                 TaskRow(id: UUID(), title: "Book dentist appointment", dueDate: Date().addingTimeInterval(-86_400), colorHex: "#EC407A", isOverdue: true),
-                TaskRow(id: UUID(), title: "Send the client proposal", dueDate: Date(), colorHex: "#5C6BC0", isOverdue: false),
+                TaskRow(id: UUID(), title: "Send the client proposal", dueDate: Date().addingTimeInterval(3_600), colorHex: "#5C6BC0", isOverdue: false, hasDueTime: true),
                 TaskRow(id: UUID(), title: "Plan weekend groceries", dueDate: nil, colorHex: "#66BB6A", isOverdue: false),
                 TaskRow(id: UUID(), title: "Review landing page copy", dueDate: nil, colorHex: "#AB47BC", isOverdue: false),
             ],

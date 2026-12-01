@@ -175,20 +175,61 @@ final class DataStore: ObservableObject {
     // MARK: - Todos
 
     @discardableResult
-    func addTodo(title: String, categoryID: UUID? = nil) -> TodoItem? {
+    func addTodo(
+        title: String,
+        categoryID: UUID? = nil,
+        dueDate: Date? = nil,
+        hasDueTime: Bool = false,
+        recurrence: Recurrence? = nil
+    ) -> TodoItem? {
         guard !title.trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
-        let newTodo = TodoItem(title: title.trimmingCharacters(in: .whitespaces), categoryID: categoryID)
+        let newTodo = TodoItem(
+            title: title.trimmingCharacters(in: .whitespaces),
+            categoryID: categoryID,
+            dueDate: dueDate,
+            hasDueTime: hasDueTime,
+            recurrence: recurrence
+        )
         todos = [newTodo] + todos
         saveTodos()
         incrementStat { $0.tasksCreated += 1 }
         return newTodo
     }
 
-    func toggleTodo(_ item: TodoItem) {
-        if !item.isCompleted {
+    /// Adds a task from free text, reading any date, time or repeat rule out of it
+    /// ("call mom Friday at 3pm") and suggesting a category when none is given.
+    @discardableResult
+    func addSmartTodo(text: String, categoryID: UUID? = nil, now: Date = Date()) -> TodoItem? {
+        let parsed = SmartCapture.parse(text, now: now)
+        let category = categoryID ?? SmartCapture.suggestCategory(for: parsed.title, categories: categories, todos: todos)
+        return addTodo(
+            title: parsed.title,
+            categoryID: category,
+            dueDate: parsed.dueDate,
+            hasDueTime: parsed.hasDueTime,
+            recurrence: parsed.recurrence
+        )
+    }
+
+    /// Checks a task off or back on. Completing a repeating task adds its next occurrence;
+    /// un-checking it takes that occurrence away again, as long as it hasn't been touched.
+    func toggleTodo(_ item: TodoItem, now: Date = Date()) {
+        guard let current = todos.first(where: { $0.id == item.id }) else { return }
+        var updated = todos.map { $0.id == current.id ? $0.toggled(at: now) : $0 }
+
+        if !current.isCompleted {
             incrementStat { $0.tasksCompleted += 1 }
+            // The next occurrence has a predictable id, so it is only ever added once.
+            if let next = current.nextOccurrence(after: now), !updated.contains(where: { $0.id == next.id }) {
+                updated = [next] + updated
+            }
+        } else if let spawned = current.nextOccurrence(after: current.completedAt ?? now),
+                  let existing = updated.first(where: { $0.id == spawned.id }),
+                  !existing.isCompleted, existing.dueDate == spawned.dueDate, existing.title == spawned.title {
+            updated = updated.filter { $0.id != spawned.id }
         }
-        todos = todos.map { $0.id == item.id ? $0.toggled() : $0 }
+
+        todos = updated
         saveTodos()
     }
 
@@ -206,20 +247,51 @@ final class DataStore: ObservableObject {
         saveTodos()
     }
 
-    func setTaskDueDate(_ item: TodoItem, date: Date?, calendarManager: CalendarEventWriting?) {
-        // Remove old calendar event if one exists
-        if let oldEventID = item.calendarEventID {
-            calendarManager?.deleteEvent(identifier: oldEventID)
+    /// Sets or clears a task's due date.
+    /// - Parameters:
+    ///   - hasTime: Whether `date` carries a time of day. `nil` keeps what the task has now: a timed task
+    ///     moved to another day keeps its time (the Mac's date pickers only choose a day).
+    ///   - calendarManager: Mirrors the due date as a calendar event. The iPhone passes `nil`, which
+    ///     leaves any event the Mac created linked so the Mac can still update or remove it.
+    func setTaskDueDate(_ item: TodoItem, date: Date?, hasTime: Bool? = nil, calendarManager: CalendarEventWriting?) {
+        let current = todos.first(where: { $0.id == item.id }) ?? item
+        let keepsTime = hasTime ?? current.hasDueTime
+        var newDate = date
+        if hasTime == nil, current.hasDueTime, let date, let oldDue = current.dueDate {
+            let time = Calendar.current.dateComponents([.hour, .minute], from: oldDue)
+            newDate = Calendar.current.date(
+                bySettingHour: time.hour ?? 0, minute: time.minute ?? 0, second: 0, of: date
+            ) ?? date
         }
 
-        // Create new calendar event if a date was provided
-        var newEventID: String?
-        if let date = date {
-            newEventID = calendarManager?.createAllDayEvent(title: item.title, date: date)
+        var eventID = current.calendarEventID
+        if let calendarManager {
+            if let oldEventID = current.calendarEventID {
+                calendarManager.deleteEvent(identifier: oldEventID)
+            }
+            eventID = newDate.flatMap { calendarManager.createAllDayEvent(title: current.title, date: $0) }
         }
 
-        let updated = item.withDueDate(date, calendarEventID: newEventID)
-        todos = todos.map { $0.id == item.id ? updated : $0 }
+        todos = todos.map {
+            $0.id == item.id ? $0.withDueDate(newDate, hasTime: keepsTime, calendarEventID: eventID) : $0
+        }
+        saveTodos()
+    }
+
+    func setTaskRecurrence(_ item: TodoItem, recurrence: Recurrence?) {
+        todos = todos.map { $0.id == item.id ? $0.withRecurrence(recurrence) : $0 }
+        saveTodos()
+    }
+
+    func setTaskCategory(_ item: TodoItem, categoryID: UUID?) {
+        todos = todos.map { $0.id == item.id ? $0.withCategory(categoryID) : $0 }
+        saveTodos()
+    }
+
+    /// Credits a finished focus session to the task it was started on.
+    func addFocusMinutes(_ minutes: Int, toTask id: UUID) {
+        guard minutes > 0, todos.contains(where: { $0.id == id }) else { return }
+        todos = todos.map { $0.id == id ? $0.addingFocus(minutes: minutes) : $0 }
         saveTodos()
     }
 
@@ -361,7 +433,7 @@ final class DataStore: ObservableObject {
     }
 
     func convertDumpItemToTask(_ item: String) {
-        addTodo(title: item)
+        addSmartTodo(text: item)
     }
 
     // MARK: - Goals

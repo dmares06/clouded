@@ -14,6 +14,20 @@ enum AppDestination: String, CaseIterable {
         return components.url ?? URL(fileURLWithPath: "/")
     }
 
+    /// `clouded://capture` opens the quick-capture sheet instead of a tab.
+    static let captureURL: URL = {
+        var components = URLComponents()
+        components.scheme = urlScheme
+        components.host = captureHost
+        return components.url ?? URL(fileURLWithPath: "/")
+    }()
+
+    private static let captureHost = "capture"
+
+    static func isCapture(_ url: URL) -> Bool {
+        url.scheme?.lowercased() == urlScheme && url.host?.lowercased() == captureHost
+    }
+
     /// The destination for a `clouded://` URL, or `nil` for anything else.
     init?(url: URL) {
         guard url.scheme?.lowercased() == Self.urlScheme,

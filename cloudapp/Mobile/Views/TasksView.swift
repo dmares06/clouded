@@ -2,7 +2,10 @@ import SwiftUI
 
 /// All loose tasks: add with a category, check off, set due dates, swipe to delete.
 struct TasksView: View {
+    @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var store: DataStore
+    @EnvironmentObject private var focusTimer: FocusTimer
+    @EnvironmentObject private var router: AppRouter
     @State private var selectedCategory: UUID?
     @State private var showCompleted = false
     @State private var editingTask: TodoItem?
@@ -14,8 +17,8 @@ struct TasksView: View {
         NavigationStack {
             List {
                 Section {
-                    QuickAddField(placeholder: "New task") { title in
-                        withAnimation { _ = store.addTodo(title: title, categoryID: selectedCategory) }
+                    QuickAddField(placeholder: "New task, e.g. “Call mom Friday 3pm”") { text in
+                        withAnimation { _ = model.captureTask(text, categoryID: selectedCategory) }
                     }
                     .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 8, trailing: 0))
                     .listRowBackground(Color.clear)
@@ -62,7 +65,7 @@ struct TasksView: View {
     private var categoryPicker: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                chip(title: "No category", colorHex: nil, id: nil)
+                chip(title: "Auto", colorHex: nil, id: nil)
                 ForEach(store.categories) { chip(title: $0.name, colorHex: $0.colorHex, id: $0.id) }
             }
             .padding(.vertical, 4)
@@ -85,6 +88,7 @@ struct TasksView: View {
             .overlay(Capsule().stroke(CloudTheme.borderBlue, lineWidth: isSelected ? 0 : 1))
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(id == nil ? "Choose a category automatically" : title)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
@@ -97,18 +101,7 @@ struct TasksView: View {
                 Text(todo.title)
                     .strikethrough(todo.isCompleted)
                     .foregroundStyle(todo.isCompleted ? CloudTheme.textSecondary : CloudTheme.textPrimary)
-                HStack(spacing: 8) {
-                    if let category = store.category(for: todo.categoryID) {
-                        Label(category.name, systemImage: "circle.fill")
-                            .labelStyle(CategoryLabelStyle(color: category.color))
-                    }
-                    if let due = todo.dueDate {
-                        Label(due.shortDueLabel, systemImage: "calendar")
-                            .labelStyle(CompactLabelStyle())
-                            .foregroundStyle(isOverdue ? CloudTheme.dangerRed : CloudTheme.textSecondary)
-                    }
-                }
-                .font(.caption)
+                TaskDetailLine(todo: todo, category: store.category(for: todo.categoryID), isOverdue: isOverdue)
             }
             Spacer(minLength: 0)
         }
@@ -120,10 +113,55 @@ struct TasksView: View {
             }
         }
         .swipeActions(edge: .leading) {
-            Button("Today", systemImage: "sun.max") {
-                store.setTaskDueDate(todo, date: Date(), calendarManager: nil)
+            if !todo.isCompleted {
+                Button("Focus", systemImage: "timer") { startFocus(on: todo) }
+                    .tint(CloudTheme.checkGreen)
+                Button("Today", systemImage: "sun.max") {
+                    store.setTaskDueDate(todo, date: Calendar.current.startOfDay(for: Date()), calendarManager: nil)
+                }
+                .tint(CloudTheme.accentBlue)
             }
-            .tint(CloudTheme.accentBlue)
+        }
+    }
+
+    private func startFocus(on todo: TodoItem) {
+        focusTimer.start(task: todo)
+        router.destination = .focus
+    }
+}
+
+/// Category, due date, repeat and focus time under a task's title.
+struct TaskDetailLine: View {
+    let todo: TodoItem
+    let category: TaskCategory?
+    let isOverdue: Bool
+
+    var body: some View {
+        if category != nil || todo.dueDate != nil || todo.focusMinutes > 0 {
+            HStack(spacing: 8) {
+                if let category {
+                    Label(category.name, systemImage: "circle.fill")
+                        .labelStyle(CategoryLabelStyle(color: category.color))
+                }
+                if let due = todo.dueDate {
+                    Label(DueLabel.text(for: due, hasTime: todo.hasDueTime), systemImage: todo.hasDueTime ? "clock" : "calendar")
+                        .labelStyle(CompactLabelStyle())
+                        .foregroundStyle(isOverdue ? CloudTheme.dangerRed : CloudTheme.textSecondary)
+                }
+                if let recurrence = todo.recurrence {
+                    Image(systemName: "repeat")
+                        .foregroundStyle(CloudTheme.textSecondary)
+                        .accessibilityLabel(recurrence.label)
+                }
+                if todo.focusMinutes > 0 {
+                    Label("\(todo.focusMinutes) min", systemImage: "timer")
+                        .labelStyle(CompactLabelStyle())
+                        .foregroundStyle(CloudTheme.textSecondary)
+                        .accessibilityLabel("\(todo.focusMinutes) minutes focused")
+                }
+            }
+            .font(.caption)
+            .lineLimit(1)
         }
     }
 }
@@ -140,61 +178,11 @@ private struct CategoryLabelStyle: LabelStyle {
 }
 
 /// Icon and title side by side. Lists otherwise give a Label's icon a wide, fixed column.
-private struct CompactLabelStyle: LabelStyle {
+struct CompactLabelStyle: LabelStyle {
     func makeBody(configuration: Configuration) -> some View {
         HStack(spacing: 3) {
             configuration.icon
             configuration.title
         }
-    }
-}
-
-/// Edit a task's title and due date.
-struct TaskEditor: View {
-    let task: TodoItem
-    @EnvironmentObject private var store: DataStore
-    @Environment(\.dismiss) private var dismiss
-    @State private var title = ""
-    @State private var hasDueDate = false
-    @State private var dueDate = Date()
-
-    var body: some View {
-        NavigationStack {
-            Form {
-                TextField("Title", text: $title, axis: .vertical)
-                Toggle("Due date", isOn: $hasDueDate.animation())
-                if hasDueDate {
-                    DatePicker("Date", selection: $dueDate, displayedComponents: .date)
-                        .datePickerStyle(.graphical)
-                }
-            }
-            .navigationTitle("Edit Task")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Save", action: save)
-                        .disabled(title.trimmingCharacters(in: .whitespaces).isEmpty)
-                }
-            }
-            .onAppear {
-                title = task.title
-                hasDueDate = task.dueDate != nil
-                dueDate = task.dueDate ?? Date()
-            }
-        }
-        .presentationDetents([.medium, .large])
-        .preferredColorScheme(.light)
-    }
-
-    private func save() {
-        if title != task.title {
-            store.updateTodo(task, title: title)
-        }
-        let newDate = hasDueDate ? dueDate : nil
-        if newDate != task.dueDate, let current = store.todos.first(where: { $0.id == task.id }) {
-            store.setTaskDueDate(current, date: newDate, calendarManager: nil)
-        }
-        dismiss()
     }
 }

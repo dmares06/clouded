@@ -230,10 +230,6 @@ extension View {
 extension Date {
     /// "Today", "Tomorrow", "Yesterday" or a short date.
     var shortDueLabel: String {
-        let calendar = Calendar.current
-        if calendar.isDateInToday(self) { return "Today" }
-        if calendar.isDateInTomorrow(self) { return "Tomorrow" }
-        if calendar.isDateInYesterday(self) { return "Yesterday" }
-        return formatted(.dateTime.month(.abbreviated).day())
+        DueLabel.day(self)
     }
 }

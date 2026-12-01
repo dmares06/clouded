@@ -72,20 +72,14 @@ struct TasksWidgetView: View {
                 .foregroundStyle(CloudTheme.textPrimary)
                 .lineLimit(1)
             Spacer(minLength: 4)
-            if let due = row.dueDate {
-                Text(dueLabel(due))
+            if let label = row.dueLabel {
+                Text(label)
                     .font(.caption2.weight(.medium))
                     .foregroundStyle(row.isOverdue ? CloudTheme.dangerRed : CloudTheme.textSecondary)
             }
         }
     }
 
-    private func dueLabel(_ date: Date) -> String {
-        let calendar = Calendar.current
-        if calendar.isDateInToday(date) { return "Today" }
-        if calendar.isDateInTomorrow(date) { return "Tomorrow" }
-        return date.formatted(.dateTime.month(.abbreviated).day())
-    }
 }
 
 #Preview(as: .systemMedium) {
