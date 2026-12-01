@@ -13,6 +13,7 @@ struct TodayView: View {
                 VStack(spacing: 16) {
                     ringsCard(snapshot)
                     QuickAddField(placeholder: "Add a task…") { store.addTodo(title: $0) }
+                    CalendarCard()
                     upNextCard(snapshot)
                     if !snapshot.projects.isEmpty {
                         projectsCard(snapshot)

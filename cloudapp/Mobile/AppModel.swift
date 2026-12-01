@@ -9,6 +9,7 @@ final class AppModel: ObservableObject {
     let dataStore: DataStore
     let syncStatus = SyncStatusModel()
     let focusTimer: FocusTimer
+    let calendar = CalendarModel()
 
     private let sync: CloudSyncEngine
     private var widgetRefresh: AnyCancellable?
@@ -36,6 +37,7 @@ final class AppModel: ObservableObject {
         dataStore.reloadFromDisk()
         sync.uploadPendingWidgetChanges()
         focusTimer.refresh()
+        calendar.refresh()
         Task { await sync.fetchChanges() }
     }
 

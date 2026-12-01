@@ -14,6 +14,7 @@ struct CloudedMobileApp: App {
                 .environmentObject(model.dataStore)
                 .environmentObject(model.syncStatus)
                 .environmentObject(model.focusTimer)
+                .environmentObject(model.calendar)
                 .tint(CloudTheme.accentBlue)
                 // Clouded's palette is light-only (matching the Mac app); without this, Dark Mode
                 // turns system text and list rows dark on top of the light cards.
