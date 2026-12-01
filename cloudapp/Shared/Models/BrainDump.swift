@@ -79,6 +79,12 @@ struct BrainDump: Identifiable, Codable, Equatable {
         var cleaned = text.trimmingCharacters(in: .whitespacesAndNewlines)
         // Remove leading bullet chars
         cleaned = cleaned.replacingOccurrences(of: #"^[\-\•\*\d+\.]\s*"#, with: "", options: .regularExpression)
+        // Remove a leading connector left over from splitting ("Also renew…" → "renew…")
+        cleaned = cleaned.replacingOccurrences(
+            of: #"^(?:and then|also|and|then|plus)\s+"#,
+            with: "",
+            options: [.regularExpression, .caseInsensitive]
+        )
         // Capitalize first letter
         if let first = cleaned.first {
             cleaned = String(first).uppercased() + String(cleaned.dropFirst())

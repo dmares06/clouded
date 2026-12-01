@@ -9,7 +9,7 @@ struct GoalsView: View {
         let done = store.goals.filter(\.isCompleted)
         let fraction = store.goals.isEmpty ? 0 : Double(done.count) / Double(store.goals.count)
 
-        NavigationStack {
+        Group {
             List {
                 Section {
                     HStack(spacing: 20) {
@@ -53,9 +53,7 @@ struct GoalsView: View {
             }
             .scrollContentBackground(.hidden)
             .cloudBackground()
-            .navigationTitle("Goals")
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) { SyncMenu() }
                 ToolbarItem(placement: .topBarTrailing) {
                     if !done.isEmpty {
                         Button("Clear done") { withAnimation { store.clearCompletedGoals() } }
