@@ -25,11 +25,11 @@
 		A10000000000000000000020 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000001A /* Assets.xcassets */; };
 		A10000000000000000000021 /* UniversalCaptureView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000021 /* UniversalCaptureView.swift */; };
 		A10000000000000000000022 /* TodayCommandCenterView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000022 /* TodayCommandCenterView.swift */; };
+		C10000000000000000000001 /* CloudedWidgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = C30000000000000000000002 /* CloudedWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		FC0B2EA02F980C7B0021FCB0 /* GoalsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC0B2E9F2F980C7B0021FCB0 /* GoalsView.swift */; };
 		FCBC766A2FAA83D500599C81 /* ResizableWidgetContainer.swift in Sources */ = {isa = PBXBuildFile; fileRef = FCBC76692FAA83D500599C81 /* ResizableWidgetContainer.swift */; };
 		FCBC766C2FAA848F00599C81 /* NotificationManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = FCBC766B2FAA848F00599C81 /* NotificationManager.swift */; };
 		FCBC766E2FAA84BA00599C81 /* NotificationsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FCBC766D2FAA84BA00599C81 /* NotificationsView.swift */; };
-		C10000000000000000000001 /* CloudedWidgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = C30000000000000000000002 /* CloudedWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -78,12 +78,12 @@
 		A20000000000000000000021 /* UniversalCaptureView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UniversalCaptureView.swift; sourceTree = "<group>"; };
 		A20000000000000000000022 /* TodayCommandCenterView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TodayCommandCenterView.swift; sourceTree = "<group>"; };
 		A30000000000000000000001 /* Cloud.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Cloud.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		C30000000000000000000001 /* Clouded.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Clouded.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		C30000000000000000000002 /* CloudedWidgets.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = CloudedWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		FC0B2E9F2F980C7B0021FCB0 /* GoalsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GoalsView.swift; sourceTree = "<group>"; };
 		FCBC76692FAA83D500599C81 /* ResizableWidgetContainer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ResizableWidgetContainer.swift; sourceTree = "<group>"; };
 		FCBC766B2FAA848F00599C81 /* NotificationManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationManager.swift; sourceTree = "<group>"; };
 		FCBC766D2FAA84BA00599C81 /* NotificationsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationsView.swift; sourceTree = "<group>"; };
-		C30000000000000000000001 /* Clouded.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Clouded.app; sourceTree = BUILT_PRODUCTS_DIR; };
-		C30000000000000000000002 /* CloudedWidgets.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = CloudedWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -303,13 +303,13 @@
 			};
 			buildConfigurationList = A80000000000000000000001 /* Build configuration list for PBXProject "Cloud" */;
 			developmentRegion = en;
-			preferredProjectObjectVersion = 77;
 			hasScannedForEncodings = 0;
 			knownRegions = (
 				en,
 				Base,
 			);
 			mainGroup = A50000000000000000000001;
+			preferredProjectObjectVersion = 77;
 			productRefGroup = A50000000000000000000006 /* Products */;
 			projectDirPath = "";
 			projectRoot = "";
