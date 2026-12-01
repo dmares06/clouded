@@ -173,6 +173,7 @@ struct TaskEditor: View {
             }
         }
         .presentationDetents([.medium, .large])
+        .preferredColorScheme(.light)
     }
 
     private func save() {
