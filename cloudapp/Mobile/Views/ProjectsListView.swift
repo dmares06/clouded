@@ -5,7 +5,7 @@ struct ProjectsListView: View {
     @EnvironmentObject private var store: DataStore
 
     var body: some View {
-        NavigationStack {
+        Group {
             List {
                 Section {
                     QuickAddField(placeholder: "New project") { name in
@@ -34,8 +34,6 @@ struct ProjectsListView: View {
             }
             .scrollContentBackground(.hidden)
             .cloudBackground()
-            .navigationTitle("Projects")
-            .toolbar { SyncMenu() }
             .navigationDestination(for: UUID.self) { ProjectDetailView(projectID: $0) }
         }
     }
