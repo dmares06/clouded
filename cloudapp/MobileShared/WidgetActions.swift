@@ -7,6 +7,7 @@ enum WidgetKinds {
     static let tasks = "CloudedTasksWidget"
     static let goals = "CloudedGoalsWidget"
     static let todayTasks = "CloudedTodayTasksWidget"
+    static let nextEvent = "CloudedNextEventWidget"
 }
 
 /// Edits made from widget buttons. They run in the widget's process, so they write the shared files
