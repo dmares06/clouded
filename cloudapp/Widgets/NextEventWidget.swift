@@ -177,7 +177,7 @@ struct NextEventWidgetView: View {
                         Spacer(minLength: 4)
                         Text(timeLabel(event))
                             .font(.caption.weight(.semibold))
-                            .foregroundStyle(event.isHappening(at: entry.date) ? CloudTheme.accentBlue : CloudTheme.textSecondary)
+                            .foregroundStyle(event.isHappening(at: entry.date) ? WidgetStyle.accent : CloudTheme.textSecondary)
                     }
                     .frame(height: 22)
                 }
@@ -190,7 +190,8 @@ struct NextEventWidgetView: View {
     private var header: some View {
         Label(isNow ? "Now" : "Up next", systemImage: "calendar")
             .font(.caption.weight(.bold))
-            .foregroundStyle(CloudTheme.accentBlue)
+            .foregroundStyle(WidgetStyle.accent)
+            .widgetAccentable()
     }
 
     private func eventBlock(_ event: UpcomingEvent, titleFont: Font, lines: Int) -> some View {
@@ -219,7 +220,7 @@ struct NextEventWidgetView: View {
 
     private func colorBar(_ event: UpcomingEvent) -> some View {
         RoundedRectangle(cornerRadius: 2)
-            .fill(event.colorHex.map { Color(hex: $0) } ?? CloudTheme.accentBlue)
+            .fill(event.colorHex.map { Color(hex: $0) } ?? WidgetStyle.accent)
             .frame(width: 4)
     }
 
