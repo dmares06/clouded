@@ -1,12 +1,15 @@
 import AppKit
 import SwiftUI
 import ServiceManagement
+import Security
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let panelManager = PanelManager()
     private var statusItem: NSStatusItem?
     private var hotKeyMonitor: Any?
+    private let syncStatus = SyncStatusModel()
+    private var cloudSync: CloudSyncEngine?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
@@ -24,6 +27,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         panelManager.setup()
+        startCloudSync()
 
         // Global hotkey: Cmd+Shift+C
         hotKeyMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
@@ -54,6 +58,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(withTitle: "About Clouded", action: #selector(showAbout), keyEquivalent: "")
         menu.addItem(.separator())
 
+        if cloudSync != nil {
+            let statusLine = NSMenuItem(title: "iCloud: \(syncStatus.summary)", action: nil, keyEquivalent: "")
+            statusLine.isEnabled = false
+            menu.addItem(statusLine)
+            menu.addItem(withTitle: "Sync Now", action: #selector(syncNow), keyEquivalent: "")
+            menu.addItem(.separator())
+        }
+
         let launchItem = NSMenuItem(
             title: "Launch at Login",
             action: #selector(toggleLaunchAtLogin),
@@ -65,7 +77,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(.separator())
         menu.addItem(withTitle: "Quit Clouded", action: #selector(quitApp), keyEquivalent: "q")
 
-        for item in menu.items {
+        for item in menu.items where item.action != nil {
             item.target = self
         }
 
@@ -89,6 +101,40 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func quitApp() {
         NSApp.terminate(nil)
+    }
+
+    // MARK: - iCloud Sync
+
+    /// Starts CloudKit sync when this build is signed with the iCloud entitlement.
+    /// Unsigned builds (such as command-line verification builds) would crash creating a CKContainer.
+    private func startCloudSync() {
+        guard Self.hasCloudKitEntitlement() else {
+            NSLog("Clouded: iCloud entitlement missing, sync disabled for this build")
+            return
+        }
+        let engine = CloudSyncEngine(dataStore: panelManager.dataStore, status: syncStatus)
+        engine.start()
+        cloudSync = engine
+        NSApp.registerForRemoteNotifications()
+    }
+
+    @objc private func syncNow() {
+        guard let cloudSync else { return }
+        Task {
+            await cloudSync.sendChanges()
+            await cloudSync.fetchChanges()
+        }
+    }
+
+    func applicationDidBecomeActive(_ notification: Notification) {
+        guard let cloudSync else { return }
+        Task { await cloudSync.fetchChanges() }
+    }
+
+    private static func hasCloudKitEntitlement() -> Bool {
+        guard let task = SecTaskCreateFromSelf(nil) else { return false }
+        let services = SecTaskCopyValueForEntitlement(task, "com.apple.developer.icloud-services" as CFString, nil)
+        return services != nil
     }
 
     // MARK: - Launch at Login

@@ -6,14 +6,38 @@ import UniformTypeIdentifiers
 private let logger = Logger(subsystem: "com.clouded.app", category: "DataStore")
 
 final class DataStore: ObservableObject {
-    @Published private(set) var todos: [TodoItem] = []
-    @Published private(set) var notes: [NoteItem] = []
-    @Published private(set) var projects: [Project] = []
-    @Published private(set) var brainDumps: [BrainDump] = []
-    @Published private(set) var categories: [TaskCategory] = []
-    @Published private(set) var allStats: [MonthlyStats] = []
-    @Published private(set) var goals: [GoalItem] = []
+    @Published private(set) var todos: [TodoItem] = [] {
+        didSet { report(SyncDiff.changes(.todo, old: oldValue, new: todos)) }
+    }
+    @Published private(set) var notes: [NoteItem] = [] {
+        didSet { report(SyncDiff.changes(.note, old: oldValue, new: notes)) }
+    }
+    @Published private(set) var projects: [Project] = [] {
+        didSet { report(SyncDiff.changes(.project, old: oldValue, new: projects)) }
+    }
+    @Published private(set) var brainDumps: [BrainDump] = [] {
+        didSet { report(SyncDiff.changes(.brainDump, old: oldValue, new: brainDumps)) }
+    }
+    @Published private(set) var categories: [TaskCategory] = [] {
+        didSet { report(SyncDiff.changes(.category, old: oldValue, new: categories)) }
+    }
+    /// This device's monthly stats. Other devices' stats live in `peerStats`.
+    @Published private(set) var allStats: [MonthlyStats] = [] {
+        didSet { report(SyncDiff.changes(.stats, old: oldValue, new: allStats)) }
+    }
+    @Published private(set) var goals: [GoalItem] = [] {
+        didSet { report(SyncDiff.changes(.goal, old: oldValue, new: goals)) }
+    }
+    /// Monthly stats synced from other devices, keyed by device ID.
+    @Published private(set) var peerStats: [String: [MonthlyStats]] = [:]
 
+    /// Told about every local change. The sync engine sets itself here; the widget extension uses a pending-change log.
+    weak var changeObserver: DataStoreChangeObserver?
+
+    /// True while remote or on-disk state is being applied, so those writes are not echoed back to the sync engine.
+    private var isApplyingExternalChanges = false
+
+    let directory: URL
     private let fileManager = FileManager.default
     private let todosURL: URL
     private let notesURL: URL
@@ -21,30 +45,48 @@ final class DataStore: ObservableObject {
     private let brainDumpsURL: URL
     private let categoriesURL: URL
     private let statsURL: URL
+    private let peerStatsURL: URL
     private let goalsURL: URL
-    private let encoder = JSONEncoder()
-    private let decoder = JSONDecoder()
+    let encoder = JSONEncoder()
+    let decoder = JSONDecoder()
 
-    init() {
-        let appSupport = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
-        let cloudDir = appSupport.appendingPathComponent("Cloud", isDirectory: true)
+    /// - Parameters:
+    ///   - directory: Folder holding the JSON files. Defaults to the platform location from `StorageLocation`.
+    ///   - seedDefaultCategories: Seed the built-in categories when none exist yet. The iPhone app and widgets
+    ///     pass `false` and seed after the first iCloud fetch, so two devices don't both create the defaults.
+    init(directory: URL = StorageLocation.dataDirectory(), seedDefaultCategories: Bool = true) {
+        self.directory = directory
 
-        if !fileManager.fileExists(atPath: cloudDir.path) {
-            try? fileManager.createDirectory(at: cloudDir, withIntermediateDirectories: true)
+        if !fileManager.fileExists(atPath: directory.path) {
+            try? fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
         }
 
-        todosURL = cloudDir.appendingPathComponent("todos.json")
-        notesURL = cloudDir.appendingPathComponent("notes.json")
-        projectsURL = cloudDir.appendingPathComponent("projects.json")
-        brainDumpsURL = cloudDir.appendingPathComponent("braindumps.json")
-        categoriesURL = cloudDir.appendingPathComponent("categories.json")
-        statsURL = cloudDir.appendingPathComponent("stats.json")
-        goalsURL = cloudDir.appendingPathComponent("goals.json")
+        todosURL = directory.appendingPathComponent("todos.json")
+        notesURL = directory.appendingPathComponent("notes.json")
+        projectsURL = directory.appendingPathComponent("projects.json")
+        brainDumpsURL = directory.appendingPathComponent("braindumps.json")
+        categoriesURL = directory.appendingPathComponent("categories.json")
+        statsURL = directory.appendingPathComponent("stats.json")
+        peerStatsURL = directory.appendingPathComponent("peer-stats.json")
+        goalsURL = directory.appendingPathComponent("goals.json")
 
         encoder.dateEncodingStrategy = .iso8601
         decoder.dateDecodingStrategy = .iso8601
 
-        loadAll()
+        loadAll(seedDefaultCategories: seedDefaultCategories)
+    }
+
+    private func report(_ changes: DataStoreChangeSet) {
+        guard !isApplyingExternalChanges, !changes.isEmpty else { return }
+        changeObserver?.dataStore(self, didChange: changes)
+    }
+
+    /// Runs `body` without reporting its changes to `changeObserver`.
+    func applyingExternalChanges(_ body: () -> Void) {
+        let wasApplying = isApplyingExternalChanges
+        isApplyingExternalChanges = true
+        body()
+        isApplyingExternalChanges = wasApplying
     }
 
     // MARK: - Category Helpers
@@ -56,9 +98,16 @@ final class DataStore: ObservableObject {
 
     // MARK: - Stats
 
+    /// This month's stats summed across every synced device.
     var currentMonthStats: MonthlyStats {
-        let key = MonthlyStats.currentMonthKey
-        return allStats.first { $0.monthKey == key } ?? MonthlyStats(monthKey: key)
+        combinedStats(for: MonthlyStats.currentMonthKey)
+    }
+
+    func combinedStats(for monthKey: String) -> MonthlyStats {
+        let local = allStats.first { $0.monthKey == monthKey } ?? MonthlyStats(monthKey: monthKey)
+        return peerStats.values
+            .compactMap { months in months.first { $0.monthKey == monthKey } }
+            .reduce(local) { $0.adding($1) }
     }
 
     func incrementStat(_ update: (inout MonthlyStats) -> Void) {
@@ -83,6 +132,13 @@ final class DataStore: ObservableObject {
     }
 
     // MARK: - Categories
+
+    /// Adds the built-in categories if there are none yet.
+    func seedDefaultCategoriesIfNeeded() {
+        guard categories.isEmpty else { return }
+        categories = TaskCategory.defaults
+        saveCategories()
+    }
 
     func addCategory(name: String, colorHex: String) {
         guard !name.trimmingCharacters(in: .whitespaces).isEmpty else { return }
@@ -136,7 +192,7 @@ final class DataStore: ObservableObject {
         saveTodos()
     }
 
-    func deleteTodo(_ item: TodoItem, calendarManager: CalendarManager? = nil) {
+    func deleteTodo(_ item: TodoItem, calendarManager: CalendarEventWriting? = nil) {
         if let eventID = item.calendarEventID {
             calendarManager?.deleteEvent(identifier: eventID)
         }
@@ -150,16 +206,16 @@ final class DataStore: ObservableObject {
         saveTodos()
     }
 
-    func setTaskDueDate(_ item: TodoItem, date: Date?, calendarManager: CalendarManager) {
+    func setTaskDueDate(_ item: TodoItem, date: Date?, calendarManager: CalendarEventWriting?) {
         // Remove old calendar event if one exists
         if let oldEventID = item.calendarEventID {
-            calendarManager.deleteEvent(identifier: oldEventID)
+            calendarManager?.deleteEvent(identifier: oldEventID)
         }
 
         // Create new calendar event if a date was provided
         var newEventID: String?
         if let date = date {
-            newEventID = calendarManager.createAllDayEvent(title: item.title, date: date)
+            newEventID = calendarManager?.createAllDayEvent(title: item.title, date: date)
         }
 
         let updated = item.withDueDate(date, calendarEventID: newEventID)
@@ -256,19 +312,19 @@ final class DataStore: ObservableObject {
         saveProjects()
     }
 
-    func setProjectTaskDueDate(_ projectID: UUID, taskID: UUID, date: Date?, calendarManager: CalendarManager) {
+    func setProjectTaskDueDate(_ projectID: UUID, taskID: UUID, date: Date?, calendarManager: CalendarEventWriting?) {
         guard let project = projects.first(where: { $0.id == projectID }),
               let task = project.tasks.first(where: { $0.id == taskID }) else {
             return
         }
 
         if let oldEventID = task.calendarEventID {
-            calendarManager.deleteEvent(identifier: oldEventID)
+            calendarManager?.deleteEvent(identifier: oldEventID)
         }
 
         var newEventID: String?
         if let date = date {
-            newEventID = calendarManager.createAllDayEvent(title: "\(project.name): \(task.title)", date: date)
+            newEventID = calendarManager?.createAllDayEvent(title: "\(project.name): \(task.title)", date: date)
         }
 
         let updated = task.withDueDate(date, calendarEventID: newEventID)
@@ -276,7 +332,7 @@ final class DataStore: ObservableObject {
         saveProjects()
     }
 
-    func deleteProjectTask(_ projectID: UUID, taskID: UUID, calendarManager: CalendarManager? = nil) {
+    func deleteProjectTask(_ projectID: UUID, taskID: UUID, calendarManager: CalendarEventWriting? = nil) {
         if let project = projects.first(where: { $0.id == projectID }),
            let task = project.tasks.first(where: { $0.id == taskID }),
            let eventID = task.calendarEventID {
@@ -344,44 +400,82 @@ final class DataStore: ObservableObject {
 
     // MARK: - Persistence
 
-    private func loadAll() {
-        if let data = try? Data(contentsOf: todosURL),
-           let loaded = try? decoder.decode([TodoItem].self, from: data) {
-            todos = loaded
+    /// Collections to swap in at once. `nil` leaves a collection unchanged.
+    struct CollectionsUpdate {
+        var todos: [TodoItem]?
+        var notes: [NoteItem]?
+        var projects: [Project]?
+        var brainDumps: [BrainDump]?
+        var categories: [TaskCategory]?
+        var stats: [MonthlyStats]?
+        var goals: [GoalItem]?
+        var peerStats: [String: [MonthlyStats]]?
+    }
+
+    /// Replaces the given collections and saves them to disk.
+    /// - Parameter reportChanges: `false` for changes that came from iCloud, so they aren't uploaded again.
+    func replaceCollections(_ update: CollectionsUpdate, reportChanges: Bool) {
+        let apply = {
+            if let todos = update.todos, todos != self.todos { self.todos = todos; self.saveTodos() }
+            if let notes = update.notes, notes != self.notes { self.notes = notes; self.saveNotes() }
+            if let projects = update.projects, projects != self.projects { self.projects = projects; self.saveProjects() }
+            if let dumps = update.brainDumps, dumps != self.brainDumps { self.brainDumps = dumps; self.saveBrainDumps() }
+            if let categories = update.categories, categories != self.categories { self.categories = categories; self.saveCategories() }
+            if let stats = update.stats, stats != self.allStats { self.allStats = stats; self.saveStats() }
+            if let goals = update.goals, goals != self.goals { self.goals = goals; self.saveGoals() }
+            if let peers = update.peerStats, peers != self.peerStats { self.peerStats = peers; self.savePeerStats() }
         }
 
-        if let data = try? Data(contentsOf: notesURL),
-           let loaded = try? decoder.decode([NoteItem].self, from: data) {
-            notes = loaded
-        }
-
-        if let data = try? Data(contentsOf: projectsURL),
-           let loaded = try? decoder.decode([Project].self, from: data) {
-            projects = loaded
-        }
-
-        if let data = try? Data(contentsOf: brainDumpsURL),
-           let loaded = try? decoder.decode([BrainDump].self, from: data) {
-            brainDumps = loaded
-        }
-
-        if let data = try? Data(contentsOf: categoriesURL),
-           let loaded = try? decoder.decode([TaskCategory].self, from: data) {
-            categories = loaded
+        if reportChanges {
+            apply()
         } else {
-            // Seed with defaults on first launch
-            categories = TaskCategory.defaults
-            saveCategories()
+            applyingExternalChanges(apply)
         }
+    }
 
-        if let data = try? Data(contentsOf: statsURL),
-           let loaded = try? decoder.decode([MonthlyStats].self, from: data) {
-            allStats = loaded
+    /// Re-reads the JSON files, e.g. after a widget edited them. Differences are reported so they get synced.
+    func reloadFromDisk() {
+        let loaded = readCollections()
+        replaceCollections(loaded, reportChanges: true)
+    }
+
+    private func loadAll(seedDefaultCategories: Bool) {
+        let loaded = readCollections()
+        todos = loaded.todos ?? []
+        notes = loaded.notes ?? []
+        projects = loaded.projects ?? []
+        brainDumps = loaded.brainDumps ?? []
+        allStats = loaded.stats ?? []
+        goals = loaded.goals ?? []
+        peerStats = loaded.peerStats ?? [:]
+
+        if let categories = loaded.categories {
+            self.categories = categories
+        } else if seedDefaultCategories {
+            seedDefaultCategoriesIfNeeded()
         }
+    }
 
-        if let data = try? Data(contentsOf: goalsURL),
-           let loaded = try? decoder.decode([GoalItem].self, from: data) {
-            goals = loaded
+    private func readCollections() -> CollectionsUpdate {
+        CollectionsUpdate(
+            todos: read([TodoItem].self, from: todosURL),
+            notes: read([NoteItem].self, from: notesURL),
+            projects: read([Project].self, from: projectsURL),
+            brainDumps: read([BrainDump].self, from: brainDumpsURL),
+            categories: read([TaskCategory].self, from: categoriesURL),
+            stats: read([MonthlyStats].self, from: statsURL),
+            goals: read([GoalItem].self, from: goalsURL),
+            peerStats: read([String: [MonthlyStats]].self, from: peerStatsURL)
+        )
+    }
+
+    private func read<T: Decodable>(_ type: T.Type, from url: URL) -> T? {
+        guard fileManager.fileExists(atPath: url.path) else { return nil }
+        do {
+            return try decoder.decode(type, from: Data(contentsOf: url))
+        } catch {
+            logger.error("Failed to read \(url.lastPathComponent): \(error.localizedDescription)")
+            return nil
         }
     }
 
@@ -400,6 +494,7 @@ final class DataStore: ObservableObject {
     private func saveProjects() { save(projects, to: projectsURL, label: "projects") }
     private func saveCategories() { save(categories, to: categoriesURL, label: "categories") }
     private func saveStats() { save(allStats, to: statsURL, label: "stats") }
+    private func savePeerStats() { save(peerStats, to: peerStatsURL, label: "peer stats") }
     private func saveGoals() { save(goals, to: goalsURL, label: "goals") }
 }
 
@@ -478,7 +573,7 @@ struct CloudDragPayload: Codable {
 }
 
 extension DataStore {
-    func deleteDraggedPayload(_ payload: CloudDragPayload, calendarManager: CalendarManager? = nil) {
+    func deleteDraggedPayload(_ payload: CloudDragPayload, calendarManager: CalendarEventWriting? = nil) {
         switch payload.kind {
         case .task:
             if let id = payload.id, let todo = todos.first(where: { $0.id == id }) {
