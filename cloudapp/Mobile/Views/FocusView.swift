@@ -48,9 +48,10 @@ struct FocusView: View {
                 }
 
                 if !timer.isBreak {
-                    TextField("What are you focusing on?", text: $timer.focusTitle)
+                    TextField("What are you focusing on?", text: focusTitle)
                         .multilineTextAlignment(.center)
                         .disabled(timer.phase == .running)
+                    taskPicker
                     Stepper("\(timer.focusMinutes) minute sessions", value: $timer.focusMinutes, in: 5...90, step: 5)
                         .disabled(timer.phase != .idle)
                 }
@@ -59,6 +60,42 @@ struct FocusView: View {
             }
         }
     }
+
+    /// Typing a custom title detaches the session from any task.
+    private var focusTitle: Binding<String> {
+        Binding(
+            get: { timer.focusTitle },
+            set: { newValue in
+                if newValue != timer.focusTitle { timer.focusTaskID = nil }
+                timer.focusTitle = newValue
+            }
+        )
+    }
+
+    private var focusTask: TodoItem? {
+        store.todos.first { $0.id == timer.focusTaskID && !$0.isCompleted }
+    }
+
+    private var taskPicker: some View {
+        let openTasks = ProgressSnapshot(store: store).openTasks.prefix(taskMenuLimit)
+        return Menu {
+            if focusTask != nil {
+                Button("No task", systemImage: "xmark") { timer.selectTask(nil) }
+            }
+            ForEach(openTasks) { row in
+                Button(row.title) { timer.selectTask(store.todos.first { $0.id == row.id }) }
+            }
+        } label: {
+            Label(
+                focusTask == nil ? "Pick a task to log time against" : "Logging time to this task",
+                systemImage: focusTask == nil ? "checklist" : "checkmark.circle.fill"
+            )
+            .font(.caption.weight(.semibold))
+        }
+        .disabled(timer.phase == .running || openTasks.isEmpty)
+    }
+
+    private let taskMenuLimit = 12
 
     private var controls: some View {
         HStack(spacing: 14) {

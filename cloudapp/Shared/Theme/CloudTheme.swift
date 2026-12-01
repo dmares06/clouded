@@ -3,17 +3,34 @@ import SwiftUI
 enum CloudTheme {
     // MARK: - Colors
 
+    // The Mac panels are always light. On iPhone the surface, text and border colors
+    // switch with the system's light or dark appearance.
     static let primaryBlue = Color(red: 0.31, green: 0.76, blue: 0.97)       // #4FC3F7
-    static let accentBlue = Color(red: 0.01, green: 0.53, blue: 0.82)        // #0288D1
+    static let accentBlue = adaptive(light: 0x0288D1, dark: 0x4FB6F0)
     static let deepBlue = Color(red: 0.10, green: 0.14, blue: 0.49)          // #1A237E
-    static let inkDark = Color(red: 0.07, green: 0.09, blue: 0.15)           // #121826 near-black
-    static let skyBackground = Color(red: 0.88, green: 0.94, blue: 1.0)      // #E0F0FF
-    static let cloudWhite = Color(red: 0.97, green: 0.98, blue: 1.0)         // #F8FAFF
-    static let surfaceBlue = Color(red: 0.93, green: 0.96, blue: 1.0)        // #EDF5FF
-    static let borderBlue = Color(red: 0.78, green: 0.88, blue: 0.97)        // #C7E1F7
-    static let mutedText = Color(red: 0.30, green: 0.36, blue: 0.46)         // #4D5C75
+    static let inkDark = adaptive(light: 0x121826, dark: 0xEEF3FA)
+    static let skyBackground = adaptive(light: 0xE0F0FF, dark: 0x0B1220)
+    static let cloudWhite = adaptive(light: 0xF8FAFF, dark: 0x172033)
+    static let surfaceBlue = adaptive(light: 0xEDF5FF, dark: 0x1C2740)
+    static let borderBlue = adaptive(light: 0xC7E1F7, dark: 0x2F4163)
+    static let mutedText = adaptive(light: 0x4D5C75, dark: 0xA3B3CB)
     static let checkGreen = Color(red: 0.30, green: 0.78, blue: 0.55)        // #4DC78C
-    static let dangerRed = Color(red: 0.93, green: 0.36, blue: 0.36)         // #ED5C5C
+    static let dangerRed = adaptive(light: 0xED5C5C, dark: 0xFF7B7B)
+
+    /// A color that follows the system appearance on iPhone and stays light on the Mac.
+    private static func adaptive(light: UInt32, dark: UInt32) -> Color {
+        #if canImport(UIKit)
+        return Color(UIColor { traits in
+            UIColor(rgb: traits.userInterfaceStyle == .dark ? dark : light)
+        })
+        #else
+        return Color(
+            red: Double((light >> 16) & 0xFF) / 255,
+            green: Double((light >> 8) & 0xFF) / 255,
+            blue: Double(light & 0xFF) / 255
+        )
+        #endif
+    }
 
     // MARK: - Text Colors
 
@@ -71,3 +88,18 @@ extension View {
         modifier(CloudCardModifier())
     }
 }
+
+#if canImport(UIKit)
+import UIKit
+
+private extension UIColor {
+    convenience init(rgb: UInt32) {
+        self.init(
+            red: CGFloat((rgb >> 16) & 0xFF) / 255,
+            green: CGFloat((rgb >> 8) & 0xFF) / 255,
+            blue: CGFloat(rgb & 0xFF) / 255,
+            alpha: 1
+        )
+    }
+}
+#endif

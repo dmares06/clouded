@@ -80,6 +80,7 @@
 		A30000000000000000000001 /* Cloud.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Cloud.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		C30000000000000000000001 /* Clouded.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Clouded.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		C30000000000000000000002 /* CloudedWidgets.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = CloudedWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		D30000000000000000000001 /* CloudedTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = CloudedTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		FC0B2E9F2F980C7B0021FCB0 /* GoalsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GoalsView.swift; sourceTree = "<group>"; };
 		FCBC76692FAA83D500599C81 /* ResizableWidgetContainer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ResizableWidgetContainer.swift; sourceTree = "<group>"; };
 		FCBC766B2FAA848F00599C81 /* NotificationManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationManager.swift; sourceTree = "<group>"; };
@@ -112,6 +113,11 @@
 			path = Widgets;
 			sourceTree = "<group>";
 		};
+		C20000000000000000000006 /* Tests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = Tests;
+			sourceTree = "<group>";
+		};
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -136,6 +142,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		D40000000000000000000001 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -148,6 +161,7 @@
 				C20000000000000000000003 /* MobileShared */,
 				C20000000000000000000004 /* Mobile */,
 				C20000000000000000000005 /* Widgets */,
+				C20000000000000000000006 /* Tests */,
 				A50000000000000000000006 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -205,6 +219,7 @@
 				A30000000000000000000001 /* Cloud.app */,
 				C30000000000000000000001 /* Clouded.app */,
 				C30000000000000000000002 /* CloudedWidgets.appex */,
+				D30000000000000000000001 /* CloudedTests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -280,6 +295,27 @@
 			productReference = C30000000000000000000002 /* CloudedWidgets.appex */;
 			productType = "com.apple.product-type.app-extension";
 		};
+		D60000000000000000000001 /* CloudedTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = D80000000000000000000001 /* Build configuration list for PBXNativeTarget "CloudedTests" */;
+			buildPhases = (
+				D70000000000000000000001 /* Sources */,
+				D40000000000000000000001 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				C20000000000000000000001 /* Shared */,
+				C20000000000000000000003 /* MobileShared */,
+				C20000000000000000000006 /* Tests */,
+			);
+			name = CloudedTests;
+			productName = CloudedTests;
+			productReference = D30000000000000000000001 /* CloudedTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -297,6 +333,9 @@
 						CreatedOnToolsVersion = 27.1;
 					};
 					C60000000000000000000002 = {
+						CreatedOnToolsVersion = 27.1;
+					};
+					D60000000000000000000001 = {
 						CreatedOnToolsVersion = 27.1;
 					};
 				};
@@ -317,6 +356,7 @@
 				A60000000000000000000001 /* Cloud */,
 				C60000000000000000000001 /* CloudedMobile */,
 				C60000000000000000000002 /* CloudedWidgets */,
+				D60000000000000000000001 /* CloudedTests */,
 			);
 		};
 /* End PBXProject section */
@@ -383,6 +423,13 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		C70000000000000000000002 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		D70000000000000000000001 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -723,6 +770,45 @@
 			};
 			name = Release;
 		};
+		DC0000000000000000000001 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MARKETING_VERSION = 2.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.kimberlymares.Cloud.Tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		DC0000000000000000000002 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MARKETING_VERSION = 2.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.kimberlymares.Cloud.Tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -758,6 +844,15 @@
 			buildConfigurations = (
 				CC0000000000000000000003 /* Debug */,
 				CC0000000000000000000004 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		D80000000000000000000001 /* Build configuration list for PBXNativeTarget "CloudedTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				DC0000000000000000000001 /* Debug */,
+				DC0000000000000000000002 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

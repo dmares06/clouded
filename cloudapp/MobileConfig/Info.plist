@@ -2,8 +2,10 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<key>NSCalendarsFullAccessUsageDescription</key>
-	<string>Clouded shows your upcoming events on the Today screen and in its widgets.</string>
+	<key>BGTaskSchedulerPermittedIdentifiers</key>
+	<array>
+		<string>com.kimberlymares.Cloud.refresh</string>
+	</array>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>
@@ -17,9 +19,16 @@
 	</array>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>Clouded shows your upcoming events on the Today screen and in its widgets.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Clouded listens when you tap the mic so you can dictate tasks and brain dumps.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Clouded turns what you say into text for tasks and brain dumps.</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>remote-notification</string>
+		<string>fetch</string>
 	</array>
 </dict>
 </plist>
