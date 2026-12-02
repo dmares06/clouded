@@ -33,11 +33,11 @@ struct ProgressProvider: TimelineProvider {
 
 /// Small shared pieces used across the widgets.
 enum WidgetStyle {
-    /// A soft blue wash in light mode and a deep navy blue in Dark Mode.
+    /// A soft blue wash behind every Home Screen widget, the same in light and Dark Mode.
     static let background = LinearGradient(
         colors: [
-            CloudTheme.adaptive(light: 0xE6F3FF, dark: 0x1B3459),
-            CloudTheme.adaptive(light: 0xBBDDFB, dark: 0x0D1B36),
+            Color(red: 0.902, green: 0.953, blue: 1.0),      // #E6F3FF
+            Color(red: 0.733, green: 0.867, blue: 0.984),    // #BBDDFB
         ],
         startPoint: .top,
         endPoint: .bottom
@@ -61,6 +61,30 @@ enum WidgetStyle {
         startPoint: .topLeading,
         endPoint: .bottomTrailing
     )
+}
+
+extension View {
+    /// The blue card behind a Home Screen widget. The card stays light blue in Dark Mode, so
+    /// everything on it is drawn with its light-mode colors. Lock Screen widgets have no card
+    /// and keep following the system.
+    func cloudWidgetBackground() -> some View {
+        modifier(CloudWidgetBackground())
+    }
+}
+
+private struct CloudWidgetBackground: ViewModifier {
+    @Environment(\.widgetFamily) private var family
+
+    func body(content: Content) -> some View {
+        switch family {
+        case .accessoryCircular, .accessoryRectangular, .accessoryInline:
+            content.containerBackground(for: .widget) { Color.clear }
+        default:
+            content
+                .environment(\.colorScheme, .light)
+                .containerBackground(for: .widget) { WidgetStyle.background }
+        }
+    }
 }
 
 /// `widgetAccentable()` marks the parts that take the color the user picks when their

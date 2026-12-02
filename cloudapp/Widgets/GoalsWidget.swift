@@ -7,7 +7,7 @@ struct GoalsWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: WidgetKinds.goals, provider: ProgressProvider()) { entry in
             GoalsWidgetView(snapshot: entry.snapshot)
-                .containerBackground(for: .widget) { WidgetStyle.background }
+                .cloudWidgetBackground()
                 .widgetURL(AppDestination.goals.url)
         }
         .configurationDisplayName("Goals")
