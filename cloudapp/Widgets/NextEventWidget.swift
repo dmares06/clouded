@@ -102,19 +102,20 @@ struct NextEventWidgetView: View {
                     .font(.caption.weight(.semibold))
                     .widgetAccentable()
                 Text(next.title)
-                    .font(.headline)
+                    .font(.subheadline.weight(.semibold))
                     .lineLimit(1)
+                    .minimumScaleFactor(LockScreenCardMetrics.headerScale)
                 Text(next.timeRange + (next.location.map { " · \($0)" } ?? ""))
                     .font(.caption)
                     .lineLimit(1)
             } else {
                 Label("Calendar", systemImage: "calendar")
-                    .font(.headline)
+                    .font(.subheadline.weight(.semibold))
                     .widgetAccentable()
                 Text("Nothing else this week").font(.caption)
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .lockScreenCard()
     }
 
     @ViewBuilder
