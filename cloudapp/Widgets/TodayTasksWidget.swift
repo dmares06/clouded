@@ -33,9 +33,10 @@ struct TodayTasksWidgetView: View {
     private var rectangular: some View {
         VStack(alignment: .leading, spacing: 1) {
             Label(headerText, systemImage: due.isEmpty ? "checkmark.circle" : "calendar")
-                .font(.headline)
+                .font(.subheadline.weight(.semibold))
                 .widgetAccentable()
                 .lineLimit(1)
+                .minimumScaleFactor(LockScreenCardMetrics.headerScale)
 
             if due.isEmpty {
                 // Nothing dated for today: show what's next instead of an empty widget.
@@ -51,7 +52,7 @@ struct TodayTasksWidgetView: View {
                 }
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .lockScreenCard()
     }
 
     private func taskLine(_ title: String, overdue: Bool) -> some View {

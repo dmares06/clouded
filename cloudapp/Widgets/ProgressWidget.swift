@@ -118,14 +118,16 @@ struct ProgressWidgetView: View {
     private var rectangular: some View {
         VStack(alignment: .leading, spacing: 2) {
             Label("\(snapshot.completedToday) done · \(snapshot.dueTodayOpen) due", systemImage: "cloud.fill")
-                .font(.headline)
+                .font(.subheadline.weight(.semibold))
                 .widgetAccentable()
+                .lineLimit(1)
+                .minimumScaleFactor(LockScreenCardMetrics.headerScale)
             if let next = snapshot.openTasks.first {
                 Text(next.title).font(.caption).lineLimit(1)
             }
             Text("\(snapshot.goalsCompleted)/\(snapshot.goalsTotal) goals").font(.caption2)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .lockScreenCard()
     }
 
     private var inline: some View {
