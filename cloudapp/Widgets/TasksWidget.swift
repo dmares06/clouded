@@ -7,7 +7,7 @@ struct TasksWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: WidgetKinds.tasks, provider: ProgressProvider()) { entry in
             TasksWidgetView(snapshot: entry.snapshot)
-                .containerBackground(for: .widget) { WidgetStyle.background }
+                .cloudWidgetBackground()
                 .widgetURL(AppDestination.tasks.url)
         }
         .configurationDisplayName("Up Next")

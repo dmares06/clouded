@@ -6,7 +6,7 @@ struct ProgressWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: WidgetKinds.progress, provider: ProgressProvider()) { entry in
             ProgressWidgetView(snapshot: entry.snapshot)
-                .containerBackground(for: .widget) { WidgetStyle.background }
+                .cloudWidgetBackground()
                 .widgetURL(AppDestination.today.url)
         }
         .configurationDisplayName("Progress")

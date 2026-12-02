@@ -71,9 +71,7 @@ struct NextEventWidgetView: View {
     private var isNow: Bool { next?.isHappening(at: entry.date) ?? false }
 
     var body: some View {
-        content.containerBackground(for: .widget) {
-            if isAccessory { Color.clear } else { WidgetStyle.background }
-        }
+        content.cloudWidgetBackground()
     }
 
     private var isAccessory: Bool {
