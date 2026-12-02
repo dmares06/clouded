@@ -1,11 +1,36 @@
 import Combine
 import EventKit
 import os
+import SwiftUI
 import UIKit
 import WidgetKit
 
-/// The iPhone's calendar connection: asks for access, keeps the next events current,
-/// and refreshes the Next Event widget the moment the calendar changes.
+/// A calendar on this iPhone that new events can be saved into.
+struct EventCalendar: Identifiable, Equatable {
+    let id: String
+    let title: String
+    let color: Color
+}
+
+/// Why an event couldn't be added, in words the Add Event screen can show.
+enum AddEventError: LocalizedError {
+    case noAccess
+    case noCalendar
+    case incomplete
+    case saveFailed
+
+    var errorDescription: String? {
+        switch self {
+        case .noAccess: return "Clouded needs calendar access to add events. You can turn it on in Settings."
+        case .noCalendar: return "There's no calendar on this iPhone that new events can be saved to."
+        case .incomplete: return "Give the event a title and an end time after its start."
+        case .saveFailed: return "The event couldn't be saved. Please try again."
+        }
+    }
+}
+
+/// The iPhone's calendar connection: asks for access, keeps the next events current, adds new
+/// events, and refreshes the Next Event widget the moment the calendar changes.
 @MainActor
 final class CalendarModel: ObservableObject {
     @Published private(set) var status: EKAuthorizationStatus
@@ -56,6 +81,58 @@ final class CalendarModel: ObservableObject {
             WidgetCenter.shared.reloadTimelines(ofKind: WidgetKinds.nextEvent)
         }
         scheduleNextChange()
+    }
+
+    // MARK: Adding events
+
+    /// Calendars that accept new events, in name order.
+    var writableCalendars: [EventCalendar] {
+        guard hasAccess else { return [] }
+        return store.calendars(for: .event)
+            .filter(\.allowsContentModifications)
+            .sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
+            .map { EventCalendar(id: $0.calendarIdentifier, title: $0.title, color: Color(cgColor: $0.cgColor)) }
+    }
+
+    /// The calendar the phone's own Calendar app would pick for a new event.
+    var defaultCalendarID: String? {
+        guard hasAccess else { return nil }
+        return store.defaultCalendarForNewEvents?.calendarIdentifier
+    }
+
+    /// Timed events already on a day, so a new one can be placed around them.
+    func events(on day: Date) -> [UpcomingEvent] {
+        CalendarReader.events(on: day, store: store)
+    }
+
+    /// Saves a new event to the iPhone's calendar, from where it syncs to iCloud, Google, etc.
+    func add(_ draft: EventDraft) throws {
+        guard hasAccess else { throw AddEventError.noAccess }
+        guard draft.problem == nil else { throw AddEventError.incomplete }
+        let chosen = draft.calendarID.flatMap { store.calendar(withIdentifier: $0) }
+        if draft.calendarID != nil, chosen == nil {
+            logger.notice("The chosen calendar is gone; saving the new event to the default calendar instead.")
+        }
+        guard let calendar = chosen ?? store.defaultCalendarForNewEvents, calendar.allowsContentModifications else {
+            logger.error("No calendar on this iPhone accepts new events.")
+            throw AddEventError.noCalendar
+        }
+
+        let span = draft.span()
+        let event = EKEvent(eventStore: store)
+        event.title = draft.trimmedTitle
+        event.location = draft.trimmedLocation
+        event.startDate = span.start
+        event.endDate = span.end
+        event.isAllDay = draft.isAllDay
+        event.calendar = calendar
+        do {
+            try store.save(event, span: .thisEvent, commit: true)
+        } catch {
+            logger.error("Couldn't save a new event: \(error.localizedDescription, privacy: .public)")
+            throw AddEventError.saveFailed
+        }
+        refresh()
     }
 
     /// Drops an event from the list as soon as it ends, while the app is open.

@@ -1,14 +1,19 @@
 import SwiftUI
 
 /// Today in one list: overdue and due-today tasks, then calendar events, timed tasks and the
-/// free time between them. A free slot can take a task, which gives it that due time.
+/// free time between them. A free slot can take a task, which gives it that due time, and
+/// "Add event" puts a new event on the calendar.
 struct TodayPlanCard: View {
     @EnvironmentObject private var store: DataStore
     @EnvironmentObject private var calendar: CalendarModel
     @EnvironmentObject private var reminders: TaskReminders
+    @State private var isAddingEvent = false
+    /// A short confirmation shown for a few seconds after an event is added.
+    @State private var addedSummary: String?
 
     /// How many tasks a free slot offers to schedule.
     private let slotMenuLimit = 8
+    private let confirmationSeconds: UInt64 = 5
 
     var body: some View {
         // Re-evaluated each minute so "Now", overdue marks and free slots stay current.
@@ -36,6 +41,17 @@ struct TodayPlanCard: View {
                 }
                 footer(now: context.date)
             }
+        }
+        .sheet(isPresented: $isAddingEvent) {
+            EventEditor { added in
+                withAnimation { addedSummary = added.summary() }
+            }
+        }
+        .task(id: addedSummary) {
+            guard addedSummary != nil else { return }
+            try? await Task.sleep(nanoseconds: confirmationSeconds * 1_000_000_000)
+            guard !Task.isCancelled else { return }
+            withAnimation { addedSummary = nil }
         }
     }
 
@@ -114,6 +130,7 @@ struct TodayPlanCard: View {
                     .foregroundStyle(CloudTheme.textSecondary)
                     .lineLimit(1)
             }
+            addEventRow
         case .notDetermined:
             Button {
                 Task { await calendar.requestAccess() }
@@ -124,6 +141,29 @@ struct TodayPlanCard: View {
         default:
             Button("Calendar access is off. Open Settings") { calendar.openSettings() }
                 .font(.subheadline.weight(.semibold))
+        }
+    }
+
+    private var addEventRow: some View {
+        HStack(spacing: 10) {
+            Button {
+                isAddingEvent = true
+            } label: {
+                Label("Add event", systemImage: "calendar.badge.plus")
+                    .font(.subheadline.weight(.semibold))
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 7)
+                    .background(CloudTheme.accentBlue.opacity(0.12), in: Capsule())
+            }
+            .foregroundStyle(CloudTheme.accentBlue)
+            if let addedSummary {
+                Label("Added \(addedSummary)", systemImage: "checkmark.circle.fill")
+                    .font(.caption)
+                    .foregroundStyle(CloudTheme.checkGreen)
+                    .lineLimit(2)
+                    .transition(.opacity)
+            }
+            Spacer(minLength: 0)
         }
     }
 
