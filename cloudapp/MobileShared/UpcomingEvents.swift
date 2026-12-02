@@ -49,14 +49,26 @@ enum CalendarReader {
         let predicate = store.predicateForEvents(withStart: searchStart, end: windowEnd, calendars: nil)
 
         return store.events(matching: predicate)
-            .filter { event in
-                !event.isAllDay
-                    && event.endDate > now
-                    && event.status != .canceled
-                    && !isDeclined(event)
-            }
+            .filter { isShown($0) && $0.endDate > now }
             .sorted { $0.startDate < $1.startDate }
             .prefix(limit)
+            .map(UpcomingEvent.init(event:))
+    }
+
+    /// Timed events that overlap one day, earliest first. Past ones are included.
+    static func events(
+        on day: Date,
+        calendar: Calendar = .current,
+        store: EKEventStore = EKEventStore()
+    ) -> [UpcomingEvent] {
+        guard hasAccess else { return [] }
+        let dayStart = calendar.startOfDay(for: day)
+        guard let dayEnd = calendar.date(byAdding: .day, value: 1, to: dayStart) else { return [] }
+        let predicate = store.predicateForEvents(withStart: dayStart, end: dayEnd, calendars: nil)
+
+        return store.events(matching: predicate)
+            .filter(isShown)
+            .sorted { $0.startDate < $1.startDate }
             .map(UpcomingEvent.init(event:))
     }
 
@@ -90,6 +102,10 @@ enum CalendarReader {
 
     private static var cacheURL: URL {
         StorageLocation.dataDirectory().appendingPathComponent(cacheFileName)
+    }
+
+    private static func isShown(_ event: EKEvent) -> Bool {
+        !event.isAllDay && event.status != .canceled && !isDeclined(event)
     }
 
     private static func isDeclined(_ event: EKEvent) -> Bool {

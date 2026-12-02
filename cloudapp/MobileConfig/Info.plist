@@ -20,7 +20,7 @@
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 	<key>NSCalendarsFullAccessUsageDescription</key>
-	<string>Clouded shows your upcoming events on the Today screen and in its widgets.</string>
+	<string>Clouded shows your upcoming events on the Today screen and in its widgets, and adds the events you create.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Clouded listens when you tap the mic so you can dictate tasks and brain dumps.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
