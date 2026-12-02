@@ -196,7 +196,8 @@ struct Card<Content: View>: View {
     }
 }
 
-/// Toolbar menu showing iCloud sync state with a "Sync Now" action.
+/// Toolbar menu on every tab: iCloud sync state with a "Sync Now" action, and the app's
+/// Light / Dark / System appearance.
 struct SyncMenu: View {
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var syncStatus: SyncStatusModel
@@ -205,11 +206,13 @@ struct SyncMenu: View {
         Menu {
             Text(syncStatus.summary)
             Button("Sync Now", systemImage: "arrow.triangle.2.circlepath") { model.syncNow() }
+            Divider()
+            AppearancePicker()
         } label: {
             Image(systemName: iconName)
                 .symbolEffect(.pulse, isActive: syncStatus.status == .syncing)
         }
-        .accessibilityLabel("iCloud sync: \(syncStatus.summary)")
+        .accessibilityLabel("iCloud sync and appearance: \(syncStatus.summary)")
     }
 
     private var iconName: String {

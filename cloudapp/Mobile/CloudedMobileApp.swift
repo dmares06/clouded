@@ -6,6 +6,7 @@ struct CloudedMobileApp: App {
     @UIApplicationDelegateAdaptor(MobileAppDelegate.self) private var appDelegate
     @StateObject private var model = AppModel.shared
     @Environment(\.scenePhase) private var scenePhase
+    @AppStorage(AppearanceMode.storageKey) private var appearance = AppearanceMode.defaultMode
 
     var body: some Scene {
         WindowGroup {
@@ -18,10 +19,14 @@ struct CloudedMobileApp: App {
                 .environmentObject(model.router)
                 .environmentObject(model.reminders)
                 .tint(CloudTheme.accentBlue)
+                .onChange(of: appearance, initial: true) { _, mode in mode.apply() }
         }
         .onChange(of: scenePhase) { _, phase in
             switch phase {
-            case .active: model.sceneBecameActive()
+            case .active:
+                // Windows created while the app was away start out following the phone.
+                appearance.apply()
+                model.sceneBecameActive()
             case .background: model.sceneMovedToBackground()
             default: break
             }
