@@ -18,6 +18,7 @@ struct CloudedMobileApp: App {
                 .environmentObject(model.calendar)
                 .environmentObject(model.router)
                 .environmentObject(model.reminders)
+                .environmentObject(model.agent)
                 .tint(CloudTheme.accentBlue)
                 .onChange(of: appearance, initial: true) { _, mode in mode.apply() }
         }

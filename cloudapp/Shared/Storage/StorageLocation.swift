@@ -6,6 +6,8 @@ enum CloudedConfig {
     static let appGroupID = "group.com.kimberlymares.Cloud"
     static let cloudKitContainerID = "iCloud.com.kimberlymares.Cloud"
     static let cloudKitZoneName = "CloudedZone"
+    /// The site that serves agent connections (`landing/app/api`).
+    static let agentServerURL = "https://clouded-tau.vercel.app"
 }
 
 /// Resolves where Clouded keeps its JSON files on each platform.

@@ -196,21 +196,30 @@ struct Card<Content: View>: View {
     }
 }
 
-/// Toolbar menu on every tab: iCloud sync state with a "Sync Now" action, and the app's
-/// Light / Dark / System appearance.
+/// Toolbar menu on every tab: iCloud sync state with a "Sync Now" action, connecting an AI agent,
+/// and the app's Light / Dark / System appearance.
 struct SyncMenu: View {
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var syncStatus: SyncStatusModel
+    @EnvironmentObject private var agent: AgentLink
+    @State private var showingAgents = false
 
     var body: some View {
         Menu {
             Text(syncStatus.summary)
             Button("Sync Now", systemImage: "arrow.triangle.2.circlepath") { model.syncNow() }
             Divider()
+            Button(agent.isConnected ? "AI Agents: Connected" : "Connect an AI Agent", systemImage: "sparkles") {
+                showingAgents = true
+            }
+            Divider()
             AppearancePicker()
         } label: {
             Image(systemName: iconName)
                 .symbolEffect(.pulse, isActive: syncStatus.status == .syncing)
+        }
+        .sheet(isPresented: $showingAgents) {
+            AgentLinkView().environmentObject(agent)
         }
         .accessibilityLabel("iCloud sync and appearance: \(syncStatus.summary)")
     }

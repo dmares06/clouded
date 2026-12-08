@@ -34,10 +34,13 @@ final class AppModel: ObservableObject {
     let calendar = CalendarModel()
     let router = AppRouter()
     let reminders: TaskReminders
+    /// The link to the person's AI agents, when they've turned one on.
+    let agent: AgentLink
 
     private let sync: CloudSyncEngine
     private let logger = Logger(subsystem: "com.kimberlymares.Cloud", category: "AppModel")
     private var widgetRefresh: AnyCancellable?
+    private var agentRefresh: AnyCancellable?
 
     private static let refreshInterval: TimeInterval = 15 * 60
 
@@ -47,6 +50,7 @@ final class AppModel: ObservableObject {
         dataStore = store
         focusTimer = FocusTimer(dataStore: store)
         reminders = TaskReminders(dataStore: store, router: router)
+        agent = AgentLink(dataStore: store, calendar: calendar)
 
         sync = CloudSyncEngine(dataStore: store, status: syncStatus)
         sync.onFetchCompleted = { store.seedDefaultCategoriesIfNeeded() }
@@ -60,6 +64,12 @@ final class AppModel: ObservableObject {
             .debounce(for: .seconds(1), scheduler: RunLoop.main)
             .sink { WidgetCenter.shared.reloadAllTimelines() }
 
+        // Keep a connected agent's copy current once a burst of edits has settled.
+        let agentLink = agent
+        agentRefresh = store.objectWillChange
+            .debounce(for: .seconds(4), scheduler: RunLoop.main)
+            .sink { Task { await agentLink.sync() } }
+
         Task { await checkICloudAccount() }
     }
 
@@ -71,6 +81,7 @@ final class AppModel: ObservableObject {
         calendar.refresh()
         Task {
             await sync.fetchChanges()
+            await agent.sync()
             await reminders.reschedule()
         }
     }
@@ -85,18 +96,20 @@ final class AppModel: ObservableObject {
         Task {
             await sync.sendChanges()
             await sync.fetchChanges()
+            await agent.sync()
         }
     }
 
     // MARK: - Background sync
 
-    /// Uploads widget edits and pulls the Mac's changes without the app being opened.
+    /// Uploads widget edits and pulls the Mac's and agents' changes without the app being opened.
     /// Runs from iOS background refresh, iCloud's silent pushes and notification buttons.
     func backgroundSync() async {
         dataStore.reloadFromDisk()
         sync.uploadPendingWidgetChanges()
         await sync.sendChanges()
         await sync.fetchChanges()
+        await agent.sync()
         focusTimer.refresh()
         await reminders.reschedule()
         WidgetCenter.shared.reloadAllTimelines()
