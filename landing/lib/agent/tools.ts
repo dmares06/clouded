@@ -81,6 +81,23 @@ const textList = (name: string, description: string): Parameter => ({
   schema: { type: "array", description, items: { type: "string" } },
 })
 
+const stepList = (name: string, description: string): Parameter => ({
+  name,
+  schema: {
+    type: "array",
+    description,
+    items: {
+      type: "object",
+      properties: {
+        title: { type: "string", description: "What needs doing." },
+        due: { type: "string", description: "When this step is due: 2026-12-10, or 2026-12-10T15:00 for a time." },
+        repeat: { type: "string", description: "For a routine: how often the step comes back after it's completed.", enum: [...repeatRules] },
+      },
+      required: ["title"],
+    },
+  },
+})
+
 const dateHelp = "Use 2026-12-10 for a day, or 2026-12-10T15:00 for a time in the person's time zone."
 const statusOptions = ["open", "completed", "all"]
 const repeatOptions = ["none", ...repeatRules]
@@ -150,6 +167,26 @@ function repeatRule(args: Args): RepeatRule | undefined {
 }
 
 const has = (args: Args, key: string) => args[key] !== undefined
+
+interface StepInput {
+  title: string
+  due?: ParsedDate
+  recurrence?: RepeatRule
+}
+
+/** The steps in `key`: a list of { title, due, repeat }. Plain text is accepted as a title. */
+function stepInputs(context: ToolContext, args: Args, key: string): StepInput[] {
+  const value = args[key]
+  if (value === undefined || value === null) return []
+  if (!Array.isArray(value)) throw new ToolError(`"${key}" must be a list of steps.`)
+  return value.map((entry, index) => {
+    const fields: Args = typeof entry === "string" ? { title: entry } : (entry as Args)
+    if (typeof fields !== "object" || fields === null || Array.isArray(fields)) {
+      throw new ToolError(`Step ${index + 1} in "${key}" must be an object with a title.`)
+    }
+    return { title: requiredText(fields, "title"), due: optionalDate(context, fields, "due"), recurrence: repeatRule(fields) }
+  })
+}
 
 // MARK: Lookups
 
@@ -230,16 +267,28 @@ function taskJson(context: ToolContext, task: Todo): Json {
     category: category?.name,
     completed_at: task.completedAt ? momentText(zone, time(task.completedAt)) : undefined,
     focus_minutes: task.focusMinutes > 0 ? task.focusMinutes : undefined,
+    goal_id: task.goalID,
     created_at: momentText(zone, time(task.createdAt)),
   })
 }
 
-function goalJson(context: ToolContext, goal: Goal): Json {
+/** The tasks that are steps toward a goal, soonest due first. */
+const stepsOf = (context: ToolContext, goalId: string) =>
+  sortedByDue(context.workspace.all("Todo").filter((task) => task.goalID === goalId))
+
+function goalJson(context: ToolContext, goal: Goal, includeSteps = false): Json {
   const zone = context.workspace.timeZone
+  const steps = stepsOf(context, goal.id)
+  const target = goal.targetDate ? time(goal.targetDate) : undefined
   return compact({
     id: goal.id,
     title: goal.title,
     completed: goal.isCompleted,
+    target_date: target ? dayText(zone, target) : undefined,
+    past_target: target && !goal.isCompleted && target.getTime() < startOfDay(zone, context.now).getTime() ? true : undefined,
+    steps_done: steps.filter((step) => step.isCompleted).length,
+    steps_total: steps.length,
+    steps: includeSteps ? steps.map((step) => taskJson(context, step)) : undefined,
     created_at: momentText(zone, time(goal.createdAt)),
     completed_at: goal.completedAt ? momentText(zone, time(goal.completedAt)) : undefined,
   })
@@ -365,6 +414,7 @@ function nextOccurrence(context: ToolContext, task: Todo, after: Date): Todo | u
     hasDueTime: task.hasDueTime,
     recurrence: task.recurrence,
     focusMinutes: 0,
+    goalID: task.goalID,
   }) as unknown as Todo
 }
 
@@ -403,6 +453,16 @@ function newTask(context: ToolContext, title: string, due?: ParsedDate): Todo {
     hasDueTime: due?.hasTime ?? false,
     focusMinutes: 0,
   }) as unknown as Todo
+}
+
+/** Adds tasks that are steps toward a goal. */
+function addSteps(context: ToolContext, goal: Goal, steps: StepInput[]): void {
+  for (const step of steps) {
+    const task = newTask(context, step.title, step.due)
+    if (step.recurrence) task.recurrence = step.recurrence
+    task.goalID = goal.id
+    context.workspace.put("Todo", task)
+  }
 }
 
 /** Sets or clears a due date in place. */
@@ -459,66 +519,110 @@ const goalTools: Tool[] = [
   {
     name: "list_goals",
     title: "List goals",
-    description: "The goals the person has written down.",
+    description:
+      "The person's goals, each with its target date, progress and steps. A goal's steps are tasks linked to it; the person sees them as a checklist with a progress bar when they open the goal.",
     parameters: [choice("status", "Which goals to return. Defaults to open.", statusOptions)],
     run(context, args) {
       const status = optionalChoice(args, "status", statusOptions) ?? "open"
       const goals = newestFirst(context.workspace.all("Goal")).filter(
         (goal) => status === "all" || goal.isCompleted === (status === "completed"),
       )
-      return { goals: goals.map((goal) => goalJson(context, goal)) }
+      return { goals: goals.map((goal) => goalJson(context, goal, true)) }
     },
   },
   {
     name: "create_goal",
     title: "Create goal",
-    description: "Adds a goal. A goal is one line stating what the person wants to achieve; plan its steps in a project.",
-    parameters: [text("title", "The goal, in the person's words.", true)],
+    description:
+      "Adds a goal, optionally with a target date and the steps to reach it. Each step becomes a task on the goal's checklist; give steps due dates so the plan has a timeline, and a repeat rule for routines.",
+    parameters: [
+      text("title", "The goal, in the person's words.", true),
+      text("target_date", "The day to achieve it by, such as 2027-03-01."),
+      stepList("steps", "The steps toward the goal, in the order they should be done."),
+    ],
     changesData: true,
     run(context, args) {
-      const goal: Goal = {
+      const title = requiredText(args, "title")
+      const target = optionalDate(context, args, "target_date")
+      const steps = stepInputs(context, args, "steps")
+      const goal = compact({
         id: newItemId(),
-        title: requiredText(args, "title"),
+        title,
         isCompleted: false,
         createdAt: storedDate(context.now),
-      }
+        targetDate: target ? storedDate(startOfDay(context.workspace.timeZone, target.date)) : undefined,
+      }) as unknown as Goal
       context.workspace.put("Goal", goal)
-      return goalJson(context, goal)
+      addSteps(context, goal, steps)
+      return goalJson(context, goal, true)
+    },
+  },
+  {
+    name: "add_goal_steps",
+    title: "Add steps to a goal",
+    description:
+      "Adds steps to an existing goal's checklist. Each step is a task linked to the goal, with an optional due date and repeat rule.",
+    parameters: [text("goal_id", "The goal's id.", true), stepList("steps", "The steps to add, in the order they should be done.")],
+    changesData: true,
+    run(context, args) {
+      const id = requiredText(args, "goal_id")
+      const goal = findOrThrow(context.workspace.find("Goal", id), "goal", id, "list_goals")
+      const steps = stepInputs(context, args, "steps")
+      if (steps.length === 0) throw new ToolError('"steps" needs at least one step.')
+      addSteps(context, goal, steps)
+      return goalJson(context, goal, true)
     },
   },
   {
     name: "update_goal",
     title: "Update goal",
-    description: "Rewords a goal, or marks it achieved or open again.",
+    description: "Rewords a goal, changes its target date, or marks it achieved or open again. Change its steps with update_task.",
     parameters: [
       text("id", "The goal's id.", true),
       text("title", "New wording for the goal."),
+      clearableText("target_date", "The new day to achieve it by, or null to remove it."),
       flag("completed", "true once the goal is achieved, false to reopen it."),
     ],
     changesData: true,
     run(context, args) {
       const goal = { ...findGoal(context, args) }
       const title = optionalText(args, "title")
+      const target = optionalDate(context, args, "target_date")
       const completed = optionalFlag(args, "completed")
       if (title !== undefined) goal.title = title
+      if (has(args, "target_date")) {
+        if (target) goal.targetDate = storedDate(startOfDay(context.workspace.timeZone, target.date))
+        else delete goal.targetDate
+      }
       if (completed !== undefined && completed !== goal.isCompleted) {
         goal.isCompleted = completed
         if (completed) goal.completedAt = storedDate(context.now)
         else delete goal.completedAt
       }
       context.workspace.put("Goal", goal)
-      return goalJson(context, goal)
+      return goalJson(context, goal, true)
     },
   },
   {
     name: "delete_goal",
     title: "Delete goal",
-    description: "Deletes a goal for good. Only when the person asked.",
-    parameters: [text("id", "The goal's id.", true)],
+    description:
+      "Deletes a goal for good. Only when the person asked. Its steps stay as ordinary tasks unless delete_steps is true.",
+    parameters: [text("id", "The goal's id.", true), flag("delete_steps", "true to delete the goal's steps as well.")],
     changesData: true,
     destructive: true,
     run(context, args) {
       const goal = findGoal(context, args)
+      const deleteSteps = optionalFlag(args, "delete_steps") ?? false
+      for (const step of stepsOf(context, goal.id)) {
+        if (deleteSteps) {
+          context.workspace.remove("Todo", step.id)
+        } else {
+          const kept = { ...step }
+          delete kept.goalID
+          context.workspace.put("Todo", kept)
+        }
+      }
       context.workspace.remove("Goal", goal.id)
       return deleted(goal.id, goal.title)
     },
@@ -536,6 +640,7 @@ const taskTools: Tool[] = [
       text("due_after", `Only tasks due on or after this day or time. ${dateHelp}`),
       text("category", "Only tasks in the category with this name."),
       text("query", "Only tasks whose title contains this text."),
+      text("goal_id", "Only the steps of the goal with this id."),
       count("limit", "The most tasks to return. Defaults to 100."),
     ],
     run(context, args) {
@@ -563,6 +668,8 @@ const taskTools: Tool[] = [
         tasks = tasks.filter((task) => task.categoryID === category.id)
       }
       if (query !== undefined) tasks = tasks.filter((task) => contains(task.title, query))
+      const goalId = optionalText(args, "goal_id")?.toUpperCase()
+      if (goalId !== undefined) tasks = tasks.filter((task) => task.goalID === goalId)
 
       const sorted = sortedByDue(tasks)
       return { tasks: sorted.slice(0, limit).map((task) => taskJson(context, task)), total: sorted.length }
@@ -571,12 +678,14 @@ const taskTools: Tool[] = [
   {
     name: "create_task",
     title: "Create task",
-    description: "Adds a task. It appears in Clouded on the person's iPhone, where a due time also sets a reminder.",
+    description:
+      "Adds a task. It appears in Clouded on the person's iPhone, where a due time also sets a reminder. A repeat rule makes it a routine. A goal_id makes it a step on that goal's checklist.",
     parameters: [
       text("title", "What needs doing.", true),
       text("due", `When it's due. ${dateHelp}`),
       choice("repeat", "How often the task comes back after it's completed.", repeatOptions),
       text("category", "The name of a category to file it under. A new name creates the category."),
+      text("goal_id", "The id of the goal this task is a step toward."),
     ],
     changesData: true,
     run(context, args) {
@@ -585,8 +694,12 @@ const taskTools: Tool[] = [
       const recurrence = repeatRule(args)
       const categoryName = optionalText(args, "category")
 
+      const goalId = optionalText(args, "goal_id")
+      const goal = goalId === undefined ? undefined : findOrThrow(context.workspace.find("Goal", goalId), "goal", goalId, "list_goals")
+
       const task = newTask(context, title, due)
       if (recurrence) task.recurrence = recurrence
+      if (goal) task.goalID = goal.id
       const category = categoryId(context, categoryName)
       if (category) task.categoryID = category
       context.workspace.put("Todo", task)
@@ -605,6 +718,7 @@ const taskTools: Tool[] = [
       clearableText("due", `The new due date, or null to remove it. ${dateHelp}`),
       choice("repeat", 'The new repeat rule; "none" stops it repeating.', repeatOptions),
       clearableText("category", "The name of the category to move it to, or null for no category."),
+      clearableText("goal_id", "The id of the goal to make it a step of, or null to take it off its goal."),
     ],
     changesData: true,
     run(context, args) {
@@ -615,8 +729,14 @@ const taskTools: Tool[] = [
       const due = optionalDate(context, args, "due")
       const recurrence = repeatRule(args)
       const categoryName = optionalText(args, "category")
+      const goalId = optionalText(args, "goal_id")
+      const goal = goalId === undefined ? undefined : findOrThrow(context.workspace.find("Goal", goalId), "goal", goalId, "list_goals")
 
       if (title !== undefined) task.title = title
+      if (has(args, "goal_id")) {
+        if (goal) task.goalID = goal.id
+        else delete task.goalID
+      }
       if (has(args, "due")) applyDue(task, due, true)
       if (has(args, "repeat")) {
         if (recurrence) task.recurrence = recurrence
@@ -1011,11 +1131,11 @@ export const tools: Tool[] = [
 ]
 
 /** Sent to an agent when it connects, so it knows how Clouded is meant to be used. */
-export const instructions = `Clouded is the person's own planner: goals, tasks, projects (each with its own task list), notes, brain dumps and their calendar. Everything you read here was written by them, and everything you add shows up in Clouded on their iPhone the next time the app syncs.
+export const instructions = `Clouded is the person's own planner: goals (each with a checklist of steps), tasks, projects (each with its own task list), notes, brain dumps and their calendar. Everything you read here was written by them, and everything you add shows up in Clouded on their iPhone the next time the app syncs.
 
 Start with get_overview to see what they are working toward and what is due.
 
-Turning a goal into a plan: create a project named after the goal and put the plan's steps in it in order (create_project takes the steps directly). Add dated tasks with create_task for the next concrete actions, using "repeat" for habits such as daily practice. Put longer reasoning in a note. Leave the goal itself open until the person has achieved it.
+Turning a goal into a plan: give the goal a target date and steps (create_goal takes both; add_goal_steps adds to a goal that already exists). Each step is a task on the goal's checklist, and the person sees the goal's progress bar fill as steps are checked off. Give steps due dates that lead up to the target date, and a repeat rule for routines such as daily practice. Use create_calendar_event for things that happen at a set time, such as a training session. Put longer reasoning in a note. Leave the goal itself open until the person has achieved it.
 
 Keeping them on track: check list_tasks for overdue and upcoming work, mark tasks done with update_task when they tell you they finished something, and reschedule rather than delete.
 

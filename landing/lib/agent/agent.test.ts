@@ -1,7 +1,14 @@
 import { createHash } from "node:crypto"
-import { beforeEach, describe, expect, it } from "vitest"
+import { beforeEach, describe, expect, it, vi } from "vitest"
 
+import { GET as authorizationServerRoute } from "@/app/.well-known/oauth-authorization-server/[[...path]]/route"
+import { GET as protectedResourceRoute } from "@/app/.well-known/oauth-protected-resource/[[...path]]/route"
 import { DELETE as disconnectRoute, POST as connectRoute } from "@/app/api/agent/connections/route"
+import { DELETE as removeLinkRoute, POST as linkRoute } from "@/app/api/agent/link/route"
+import { POST as pairingRoute } from "@/app/api/agent/pairing/route"
+import { GET as authorizePage, POST as authorizeSubmit } from "@/app/api/oauth/authorize/route"
+import { POST as registerRoute } from "@/app/api/oauth/register/route"
+import { POST as tokenRoute } from "@/app/api/oauth/token/route"
 import { POST as syncRoute } from "@/app/api/agent/sync/route"
 import { GET as mcpGet, POST as mcpRoute } from "@/app/api/mcp/[secret]/route"
 import { POST as mcpBearerRoute } from "@/app/api/mcp/route"
@@ -104,8 +111,10 @@ interface Connected {
 
 async function connect(): Promise<Connected> {
   const store = new MemoryStore()
-  const { deviceSecret, agentSecret } = await createConnection(store, now, newYork)
-  return { store, deviceSecret, agentSecret }
+  const { deviceSecret } = await createConnection(store, now, newYork)
+  const phone = await openWorkspace(store, deviceSecret, "device")
+  if (!phone) throw new Error("the phone could not open its connection")
+  return { store, deviceSecret, agentSecret: await phone.createLink() }
 }
 
 async function asPhone(connection: Connected): Promise<Workspace> {
@@ -448,8 +457,8 @@ describe("the MCP protocol", () => {
     }
     expect(reply.id).toBe("a")
     const byName = Object.fromEntries(reply.result.tools.map((tool) => [tool.name, tool]))
-    expect(Object.keys(byName)).toHaveLength(29)
-    expect(new Set(Object.keys(byName)).size).toBe(29)
+    expect(Object.keys(byName)).toHaveLength(30)
+    expect(new Set(Object.keys(byName)).size).toBe(30)
     expect(byName.create_task.inputSchema.required).toEqual(["title"])
     expect(byName.list_tasks.annotations.readOnlyHint).toBe(true)
     expect(byName.delete_task.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: true })
@@ -480,7 +489,11 @@ describe("the web routes", () => {
   it("connects a phone, syncs it, serves an agent, and erases everything on disconnect", async () => {
     const created = await connectRoute(post("https://clouded.example/api/agent/connections", { timeZone: newYork }))
     expect(created.status).toBe(201)
-    const { deviceSecret, agentSecret, agentUrl } = (await created.json()) as Record<string, string>
+    const { deviceSecret } = (await created.json()) as Record<string, string>
+    const linked = await linkRoute(post("https://clouded.example/api/agent/link", {}, deviceSecret))
+    expect(linked.status).toBe(201)
+    const { agentUrl } = (await linked.json()) as Record<string, string>
+    const agentSecret = agentUrl.split("/").pop() ?? ""
     expect(agentUrl).toBe(`https://clouded.example/api/mcp/${agentSecret}`)
 
     const synced = await syncRoute(post("https://clouded.example/api/agent/sync", { cursor: 0, changes: [goalFromPhone] }, deviceSecret))
@@ -494,12 +507,20 @@ describe("the web routes", () => {
     const viaBearer = await mcpBearerRoute(post("https://clouded.example/api/mcp", listCall, agentSecret))
     expect(viaBearer.status).toBe(200)
 
-    const notification = await mcpRoute(post(agentUrl, { jsonrpc: "2.0", method: "notifications/initialized" }), withSecret(agentSecret))
+    // Asking for a link again replaces it: the old one stops working.
+    const relinked = await linkRoute(post("https://clouded.example/api/agent/link", {}, deviceSecret))
+    const newUrl = ((await relinked.json()) as Record<string, string>).agentUrl
+    const newSecret = newUrl.split("/").pop() ?? ""
+    expect(newSecret).not.toBe(agentSecret)
+    expect((await mcpRoute(post(agentUrl, listCall), withSecret(agentSecret))).status).toBe(401)
+    expect((await mcpRoute(post(newUrl, listCall), withSecret(newSecret))).status).toBe(200)
+
+    const notification = await mcpRoute(post(newUrl, { jsonrpc: "2.0", method: "notifications/initialized" }), withSecret(newSecret))
     expect(notification.status).toBe(202)
 
-    expect((await mcpRoute(post(agentUrl, listCall), withSecret("cla_wrong"))).status).toBe(401)
-    expect((await mcpRoute(post(agentUrl, listCall), withSecret(deviceSecret))).status).toBe(401)
-    expect((await syncRoute(post("https://clouded.example/api/agent/sync", { cursor: 0, changes: [] }, agentSecret))).status).toBe(401)
+    expect((await mcpRoute(post(newUrl, listCall), withSecret("cla_wrong"))).status).toBe(401)
+    expect((await mcpRoute(post(newUrl, listCall), withSecret(deviceSecret))).status).toBe(401)
+    expect((await syncRoute(post("https://clouded.example/api/agent/sync", { cursor: 0, changes: [] }, newSecret))).status).toBe(401)
     expect((await syncRoute(post("https://clouded.example/api/agent/sync", { changes: "x" }, deviceSecret))).status).toBe(400)
     expect(mcpGet().status).toBe(405)
 
@@ -507,6 +528,377 @@ describe("the web routes", () => {
       new Request("https://clouded.example/api/agent/connections", { method: "DELETE", headers: { Authorization: `Bearer ${deviceSecret}` } }),
     )
     expect(gone.status).toBe(200)
-    expect((await mcpRoute(post(agentUrl, listCall), withSecret(agentSecret))).status).toBe(401)
+    expect((await mcpRoute(post(newUrl, listCall), withSecret(newSecret))).status).toBe(401)
+  })
+
+  it("limits how many connections one network can create", async () => {
+    const from = (address: string) => {
+      const request = post("https://clouded.example/api/agent/connections", {})
+      request.headers.set("x-forwarded-for", address)
+      return request
+    }
+    for (let attempt = 0; attempt < 10; attempt += 1) {
+      expect((await connectRoute(from("198.51.100.7"))).status).toBe(201)
+    }
+    expect((await connectRoute(from("198.51.100.7"))).status).toBe(429)
+    expect((await connectRoute(from("198.51.100.8"))).status).toBe(201)
+  })
+
+  it("turns the link off without disconnecting", async () => {
+    const created = await connectRoute(post("https://clouded.example/api/agent/connections", {}))
+    const { deviceSecret } = (await created.json()) as Record<string, string>
+    const { agentUrl } = (await (await linkRoute(post("https://clouded.example/api/agent/link", {}, deviceSecret))).json()) as Record<string, string>
+    const secret = agentUrl.split("/").pop() ?? ""
+    const ping = { jsonrpc: "2.0", id: 1, method: "ping" }
+    expect((await mcpRoute(post(agentUrl, ping), withSecret(secret))).status).toBe(200)
+
+    const removed = await removeLinkRoute(
+      new Request("https://clouded.example/api/agent/link", { method: "DELETE", headers: { Authorization: `Bearer ${deviceSecret}` } }),
+    )
+    expect(removed.status).toBe(200)
+    expect((await mcpRoute(post(agentUrl, ping), withSecret(secret))).status).toBe(401)
+    const synced = await syncRoute(post("https://clouded.example/api/agent/sync", { cursor: 0, changes: [] }, deviceSecret))
+    expect(await synced.json()).toMatchObject({ hasLink: false, agents: [] })
+  })
+})
+
+describe("goals with steps", () => {
+  let connection: Connected
+
+  beforeEach(async () => {
+    connection = await connect()
+  })
+
+  it("creates a goal with a target date and a dated checklist in one call", async () => {
+    const created = await call(connection, "create_goal", {
+      title: "Dunk a basketball",
+      target_date: "2027-04-01",
+      steps: [
+        { title: "Measure vertical jump", due: "2026-12-05" },
+        { title: "Squats 3x8", due: "2026-12-07T07:00", repeat: "weekdays" },
+        "Buy a jump rope",
+      ],
+    })
+    expect(created.value).toMatchObject({ title: "Dunk a basketball", target_date: "2027-04-01", steps_done: 0, steps_total: 3 })
+    expect(created.value.steps.map((step: { title: string }) => step.title)).toEqual(["Measure vertical jump", "Squats 3x8", "Buy a jump rope"])
+    expect(created.value.steps[1]).toMatchObject({ due: "2026-12-07T07:00:00-05:00", repeat: "weekdays", goal_id: created.value.id })
+
+    const synced = await phoneSync(connection, 0)
+    const goal = synced.changes.find((change) => change.kind === "Goal")?.payload as { id: string; targetDate: string }
+    expect(goal.targetDate).toBe("2027-04-01T04:00:00Z")
+    const steps = synced.changes.filter((change) => change.kind === "Todo").map((change) => change.payload as unknown as Todo)
+    expect(steps).toHaveLength(3)
+    expect(steps.every((step) => step.goalID === goal.id)).toBe(true)
+  })
+
+  it("tracks progress as steps are completed, and keeps a routine on the goal", async () => {
+    const goal = (await call(connection, "create_goal", { title: "Run a 10k", steps: [{ title: "Easy run", due: "2026-12-03", repeat: "daily" }, { title: "Buy shoes" }] })).value
+    const run = goal.steps.find((step: { title: string }) => step.title === "Easy run")
+    await call(connection, "update_task", { id: run.id, completed: true })
+
+    const listed = (await call(connection, "list_goals")).value.goals[0]
+    // The finished run plus its next occurrence, and the shoes.
+    expect(listed).toMatchObject({ steps_done: 1, steps_total: 3 })
+    expect(listed.steps.filter((step: { title: string }) => step.title === "Easy run")).toHaveLength(2)
+
+    const onlySteps = (await call(connection, "list_tasks", { goal_id: goal.id.toLowerCase(), status: "all" })).value
+    expect(onlySteps.total).toBe(3)
+  })
+
+  it("adds steps later, moves tasks on and off a goal, and changes the target date", async () => {
+    const goal = (await call(connection, "create_goal", { title: "Learn Spanish" })).value
+    const loose = (await call(connection, "create_task", { title: "Find a tutor" })).value
+    expect(loose.goal_id).toBeUndefined()
+
+    await call(connection, "add_goal_steps", { goal_id: goal.id, steps: [{ title: "Finish unit 1", due: "2026-12-20" }] })
+    await call(connection, "update_task", { id: loose.id, goal_id: goal.id })
+    await call(connection, "create_task", { title: "Daily flashcards", repeat: "daily", goal_id: goal.id })
+    expect((await call(connection, "list_goals")).value.goals[0].steps_total).toBe(3)
+
+    await call(connection, "update_task", { id: loose.id, goal_id: null })
+    const updated = (await call(connection, "update_goal", { id: goal.id, target_date: "2027-06-01" })).value
+    expect(updated).toMatchObject({ target_date: "2027-06-01", steps_total: 2 })
+    expect((await call(connection, "update_goal", { id: goal.id, target_date: null })).value.target_date).toBeUndefined()
+
+    expect((await call(connection, "create_task", { title: "x", goal_id: "nope" })).isError).toBe(true)
+    expect((await call(connection, "add_goal_steps", { goal_id: goal.id, steps: [] })).isError).toBe(true)
+    expect((await call(connection, "create_goal", { title: "Bad", steps: [{ due: "2026-12-20" }] })).isError).toBe(true)
+  })
+
+  it("flags a goal that is past its target date", async () => {
+    await call(connection, "create_goal", { title: "Overdue", target_date: "2026-12-01" })
+    expect((await call(connection, "list_goals")).value.goals[0].past_target).toBe(true)
+  })
+
+  it("keeps a deleted goal's steps as plain tasks unless asked to delete them", async () => {
+    const kept = (await call(connection, "create_goal", { title: "Keep steps", steps: ["One", "Two"] })).value
+    await call(connection, "delete_goal", { id: kept.id })
+    const tasks = (await call(connection, "list_tasks")).value.tasks
+    expect(tasks).toHaveLength(2)
+    expect(tasks.every((task: { goal_id?: string }) => task.goal_id === undefined)).toBe(true)
+
+    const dropped = (await call(connection, "create_goal", { title: "Drop steps", steps: ["Three"] })).value
+    await call(connection, "delete_goal", { id: dropped.id, delete_steps: true })
+    expect((await call(connection, "list_tasks")).value.total).toBe(2)
+  })
+})
+
+describe("signing an agent in", () => {
+  const site = "https://clouded.example"
+  const callback = "https://agent.example/callback"
+  const verifier = "a-verifier-that-is-long-enough-to-be-a-real-pkce-verifier"
+  const challenge = createHash("sha256").update(verifier).digest("base64url")
+  const jsonPost = (path: string, body: unknown, token?: string) =>
+    new Request(site + path, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      body: JSON.stringify(body),
+    })
+  let network = 0
+  beforeEach(() => {
+    // Each test signs in from its own network, so the limit on code guesses doesn't count them together.
+    network += 1
+  })
+  const formPost = (path: string, fields: Record<string, string>) =>
+    new Request(site + path, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded", "x-forwarded-for": `192.0.2.${network}` },
+      body: new URLSearchParams(fields).toString(),
+    })
+  const listGoals = { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "list_goals", arguments: {} } }
+
+  let phones = 0
+
+  async function phone() {
+    // Each test's phone is on its own network, so the limit on new connections doesn't count them together.
+    const request = jsonPost("/api/agent/connections", { timeZone: newYork })
+    request.headers.set("x-forwarded-for", `203.0.113.${++phones}`)
+    const created = await connectRoute(request)
+    const { deviceSecret } = (await created.json()) as Record<string, string>
+    await syncRoute(jsonPost("/api/agent/sync", { cursor: 0, changes: [goalFromPhone] }, deviceSecret))
+    return deviceSecret
+  }
+
+  async function register(redirectUris = [callback], name = "Claude") {
+    const response = await registerRoute(jsonPost("/api/oauth/register", { client_name: name, redirect_uris: redirectUris }))
+    return { status: response.status, body: (await response.json()) as Record<string, string> }
+  }
+
+  async function pairingCode(deviceSecret: string) {
+    const response = await pairingRoute(jsonPost("/api/agent/pairing", {}, deviceSecret))
+    return (await response.json()) as { code: string; serverUrl: string }
+  }
+
+  const authorizeFields = (clientId: string, extra: Record<string, string> = {}) => ({
+    response_type: "code",
+    client_id: clientId,
+    redirect_uri: callback,
+    state: "xyz",
+    code_challenge: challenge,
+    code_challenge_method: "S256",
+    ...extra,
+  })
+
+  /** Signs an agent in all the way and returns its tokens. */
+  async function signIn(deviceSecret: string) {
+    const client = (await register()).body
+    const { code } = await pairingCode(deviceSecret)
+    const approved = await authorizeSubmit(formPost("/api/oauth/authorize", authorizeFields(client.client_id, { pairing_code: code.toLowerCase().replace("-", " "), decision: "allow" })))
+    expect(approved.status).toBe(303)
+    const back = new URL(approved.headers.get("location") ?? "")
+    expect(back.origin + back.pathname).toBe(callback)
+    expect(back.searchParams.get("state")).toBe("xyz")
+    const authorizationCode = back.searchParams.get("code") ?? ""
+    const tokens = await tokenRoute(
+      formPost("/api/oauth/token", { grant_type: "authorization_code", code: authorizationCode, code_verifier: verifier, client_id: client.client_id, redirect_uri: callback }),
+    )
+    expect(tokens.status).toBe(200)
+    return { client, authorizationCode, tokens: (await tokens.json()) as { access_token: string; refresh_token: string; expires_in: number; token_type: string } }
+  }
+
+  it("tells an agent without a token where to sign in", async () => {
+    const refused = await mcpBearerRoute(jsonPost("/api/mcp", listGoals))
+    expect(refused.status).toBe(401)
+    expect(refused.headers.get("www-authenticate")).toBe(`Bearer resource_metadata="${site}/.well-known/oauth-protected-resource"`)
+
+    const resource = (await protectedResourceRoute(new Request(`${site}/.well-known/oauth-protected-resource/api/mcp`)).json()) as Record<string, unknown>
+    expect(resource).toMatchObject({ resource: `${site}/api/mcp`, authorization_servers: [site] })
+    const server = (await authorizationServerRoute(new Request(`${site}/.well-known/oauth-authorization-server`)).json()) as Record<string, unknown>
+    expect(server).toMatchObject({
+      issuer: site,
+      authorization_endpoint: `${site}/api/oauth/authorize`,
+      token_endpoint: `${site}/api/oauth/token`,
+      registration_endpoint: `${site}/api/oauth/register`,
+      code_challenge_methods_supported: ["S256"],
+    })
+  })
+
+  it("signs an agent in with a pairing code and lets it read the person's goals", async () => {
+    const deviceSecret = await phone()
+    const { tokens } = await signIn(deviceSecret)
+    expect(tokens.token_type).toBe("Bearer")
+    expect(tokens.expires_in).toBe(3600)
+
+    const reply = await mcpBearerRoute(jsonPost("/api/mcp", listGoals, tokens.access_token))
+    expect(reply.status).toBe(200)
+    expect(JSON.stringify(await reply.json())).toContain("Dunk a basketball")
+
+    // A refresh token gets tokens; it doesn't open the data.
+    expect((await mcpBearerRoute(jsonPost("/api/mcp", listGoals, tokens.refresh_token))).status).toBe(401)
+
+    const synced = (await (await syncRoute(jsonPost("/api/agent/sync", { cursor: 0, changes: [] }, deviceSecret))).json()) as { agents: { name: string }[] }
+    expect(synced.agents.map((agent) => agent.name)).toEqual(["Claude"])
+  })
+
+  it("shows a sign-in page that names the agent and escapes what it sends", async () => {
+    await phone()
+    const client = (await register([callback], "<script>alert(1)</script>")).body
+    const page = await authorizePage(new Request(`${site}/api/oauth/authorize?${new URLSearchParams(authorizeFields(client.client_id, { state: '"><b>' }))}`))
+    expect(page.status).toBe(200)
+    expect(page.headers.get("content-security-policy")).toContain("frame-ancestors 'none'")
+    const html = await page.text()
+    expect(html).toContain("&lt;script&gt;alert(1)&lt;/script&gt;")
+    expect(html).not.toContain("<script>alert(1)")
+    expect(html).not.toContain('"><b>')
+    expect(html).toContain("agent.example")
+  })
+
+  it("refuses wrong, reused and expired pairing codes", async () => {
+    const deviceSecret = await phone()
+    const client = (await register()).body
+    const wrong = await authorizeSubmit(formPost("/api/oauth/authorize", authorizeFields(client.client_id, { pairing_code: "AAAA-AAAA", decision: "allow" })))
+    expect(wrong.status).toBe(400)
+    expect(await wrong.text()).toContain("isn&#39;t right")
+
+    const { code } = await pairingCode(deviceSecret)
+    const first = await authorizeSubmit(formPost("/api/oauth/authorize", authorizeFields(client.client_id, { pairing_code: code, decision: "allow" })))
+    expect(first.status).toBe(303)
+    const second = await authorizeSubmit(formPost("/api/oauth/authorize", authorizeFields(client.client_id, { pairing_code: code, decision: "allow" })))
+    expect(second.status).toBe(400)
+
+    vi.useFakeTimers({ now: Date.now() })
+    try {
+      const later = await pairingCode(deviceSecret)
+      vi.advanceTimersByTime(11 * 60 * 1000)
+      const expired = await authorizeSubmit(formPost("/api/oauth/authorize", authorizeFields(client.client_id, { pairing_code: later.code, decision: "allow" })))
+      expect(expired.status).toBe(400)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("caps how many codes one network can try", async () => {
+    await phone()
+    const client = (await register()).body
+    const guess = () => authorizeSubmit(formPost("/api/oauth/authorize", authorizeFields(client.client_id, { pairing_code: "AAAA-AAAA", decision: "allow" })))
+    for (let attempt = 0; attempt < 10; attempt += 1) expect((await guess()).status).toBe(400)
+    expect((await guess()).status).toBe(429)
+  })
+
+  it("sends the person back with an error when they cancel", async () => {
+    await phone()
+    const client = (await register()).body
+    const cancelled = await authorizeSubmit(formPost("/api/oauth/authorize", authorizeFields(client.client_id, { decision: "deny" })))
+    expect(cancelled.status).toBe(303)
+    const back = new URL(cancelled.headers.get("location") ?? "")
+    expect(back.searchParams.get("error")).toBe("access_denied")
+    expect(back.searchParams.get("state")).toBe("xyz")
+  })
+
+  it("never sends the person to an address the agent didn't register", async () => {
+    await phone()
+    const client = (await register()).body
+    const elsewhere = await authorizePage(
+      new Request(`${site}/api/oauth/authorize?${new URLSearchParams(authorizeFields(client.client_id, { redirect_uri: "https://evil.example/callback" }))}`),
+    )
+    expect(elsewhere.status).toBe(400)
+    expect(elsewhere.headers.get("location")).toBeNull()
+
+    const unknown = await authorizePage(new Request(`${site}/api/oauth/authorize?${new URLSearchParams(authorizeFields("nobody"))}`))
+    expect(unknown.status).toBe(400)
+    const noPkce = await authorizePage(new Request(`${site}/api/oauth/authorize?${new URLSearchParams(authorizeFields(client.client_id, { code_challenge_method: "plain" }))}`))
+    expect(noPkce.status).toBe(400)
+
+    expect((await register(["javascript:alert(1)"])).status).toBe(400)
+    expect((await register(["http://example.com/callback"])).status).toBe(400)
+    expect((await register([])).status).toBe(400)
+  })
+
+  it("lets an app on the same computer come back on any port", async () => {
+    const deviceSecret = await phone()
+    const client = (await register(["http://127.0.0.1:3000/callback"], "Codex")).body
+    const { code } = await pairingCode(deviceSecret)
+    const approved = await authorizeSubmit(
+      formPost("/api/oauth/authorize", authorizeFields(client.client_id, { redirect_uri: "http://127.0.0.1:51234/callback", pairing_code: code, decision: "allow" })),
+    )
+    expect(approved.status).toBe(303)
+    expect(approved.headers.get("location")).toContain("http://127.0.0.1:51234/callback?code=")
+  })
+
+  it("accepts an authorization code once, and only with the right verifier", async () => {
+    const deviceSecret = await phone()
+    const { client, authorizationCode } = await signIn(deviceSecret)
+    const again = await tokenRoute(
+      formPost("/api/oauth/token", { grant_type: "authorization_code", code: authorizationCode, code_verifier: verifier, client_id: client.client_id }),
+    )
+    expect(again.status).toBe(400)
+    expect(await again.json()).toMatchObject({ error: "invalid_grant" })
+
+    const { code } = await pairingCode(deviceSecret)
+    const approved = await authorizeSubmit(formPost("/api/oauth/authorize", authorizeFields(client.client_id, { pairing_code: code, decision: "allow" })))
+    const fresh = new URL(approved.headers.get("location") ?? "").searchParams.get("code") ?? ""
+    const wrongVerifier = await tokenRoute(
+      formPost("/api/oauth/token", { grant_type: "authorization_code", code: fresh, code_verifier: "not-the-verifier", client_id: client.client_id }),
+    )
+    expect(wrongVerifier.status).toBe(400)
+    expect((await tokenRoute(formPost("/api/oauth/token", { grant_type: "password" }))).status).toBe(400)
+  })
+
+  it("swaps tokens on refresh and retires the old ones", async () => {
+    const deviceSecret = await phone()
+    const { client, tokens } = await signIn(deviceSecret)
+    const refreshed = await tokenRoute(formPost("/api/oauth/token", { grant_type: "refresh_token", refresh_token: tokens.refresh_token, client_id: client.client_id }))
+    expect(refreshed.status).toBe(200)
+    const next = (await refreshed.json()) as { access_token: string; refresh_token: string }
+    expect(next.access_token).not.toBe(tokens.access_token)
+
+    expect((await mcpBearerRoute(jsonPost("/api/mcp", listGoals, next.access_token))).status).toBe(200)
+    expect((await mcpBearerRoute(jsonPost("/api/mcp", listGoals, tokens.access_token))).status).toBe(401)
+    const reused = await tokenRoute(formPost("/api/oauth/token", { grant_type: "refresh_token", refresh_token: tokens.refresh_token, client_id: client.client_id }))
+    expect(reused.status).toBe(400)
+
+    // Still one agent in the person's list, not two.
+    const synced = (await (await syncRoute(jsonPost("/api/agent/sync", { cursor: 0, changes: [] }, deviceSecret))).json()) as { agents: unknown[] }
+    expect(synced.agents).toHaveLength(1)
+  })
+
+  it("makes an agent sign in again once its access token has expired", async () => {
+    const deviceSecret = await phone()
+    vi.useFakeTimers({ now: Date.now() })
+    try {
+      const { tokens } = await signIn(deviceSecret)
+      vi.advanceTimersByTime(61 * 60 * 1000)
+      expect((await mcpBearerRoute(jsonPost("/api/mcp", listGoals, tokens.access_token))).status).toBe(401)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("cuts an agent off when the person removes it, and all of them on disconnect", async () => {
+    const deviceSecret = await phone()
+    const first = await signIn(deviceSecret)
+    const second = await signIn(deviceSecret)
+    const listed = (await (await syncRoute(jsonPost("/api/agent/sync", { cursor: 0, changes: [] }, deviceSecret))).json()) as { agents: { id: string }[] }
+    expect(listed.agents).toHaveLength(2)
+
+    const after = (await (await syncRoute(jsonPost("/api/agent/sync", { cursor: 0, changes: [], revokedAgents: [listed.agents[0].id] }, deviceSecret))).json()) as { agents: unknown[] }
+    expect(after.agents).toHaveLength(1)
+    expect((await mcpBearerRoute(jsonPost("/api/mcp", listGoals, first.tokens.access_token))).status).toBe(401)
+    expect((await tokenRoute(formPost("/api/oauth/token", { grant_type: "refresh_token", refresh_token: first.tokens.refresh_token }))).status).toBe(400)
+    expect((await mcpBearerRoute(jsonPost("/api/mcp", listGoals, second.tokens.access_token))).status).toBe(200)
+
+    await disconnectRoute(new Request(`${site}/api/agent/connections`, { method: "DELETE", headers: { Authorization: `Bearer ${deviceSecret}` } }))
+    expect((await mcpBearerRoute(jsonPost("/api/mcp", listGoals, second.tokens.access_token))).status).toBe(401)
+    expect((await tokenRoute(formPost("/api/oauth/token", { grant_type: "refresh_token", refresh_token: second.tokens.refresh_token }))).status).toBe(400)
   })
 })

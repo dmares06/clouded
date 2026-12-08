@@ -1,8 +1,9 @@
 /**
  * One person's Clouded data on the server: the items their phone uploaded, kept encrypted, plus
  * what agents have changed since. The phone and the server trade changes through `sync`.
+ * Agents get in by signing in (OAuth tokens) or, for agents that can't, with a secret link.
  */
-import { fingerprint, newDataKey, newId, newSecret, unwrapDataKey, Vault, wrapDataKey } from "./crypto"
+import { fingerprint, newDataKey, newId, newPairingCode, newSecret, unwrapDataKey, Vault, wrapDataKey } from "./crypto"
 import type { CalendarEvent, EventRequest, Kind, MonthlyStats, Payloads } from "./model"
 import { isKind, kinds, recordName } from "./model"
 import type { KeyValueStore } from "./store"
@@ -12,16 +13,15 @@ import { isValidTimeZone } from "./time"
 export interface ConnectionMeta {
   id: string
   createdAt: string
-  /** The data key, wrapped under each secret. */
+  /** The data key, wrapped under the phone's secret. */
   keyForDevice: string
-  keyForAgent: string
   deviceFingerprint: string
-  agentFingerprint: string
+  /** Set while the person has a link for agents that can't sign in. */
+  linkFingerprint?: string
   /** `false` lets agents read but not change anything. */
   allowsChanges: boolean
   timeZone: string
   lastSyncAt?: string
-  lastAgentAt?: string
 }
 
 /** Things that aren't synced item by item. */
@@ -44,12 +44,59 @@ interface StoredRecord {
 
 export type Role = "device" | "agent"
 
+/** What a secret's fingerprint leads to. */
+interface SecretPointer {
+  id: string
+  role: Role
+  /** The data key wrapped under this secret. The phone's copy is in the connection instead. */
+  key?: string
+  /** For a signed-in agent's tokens: the grant they belong to, and what the token is for. */
+  grant?: string
+  use?: "access" | "refresh"
+  clientId?: string
+}
+
+/** An agent the person signed in. */
+export interface AgentGrant {
+  id: string
+  name: string
+  clientId: string
+  createdAt: string
+  /** Fingerprints of the grant's current tokens, so they can be withdrawn. */
+  access: string
+  refresh: string
+}
+
+/** A signed-in agent as the phone lists it. */
+export interface ConnectedAgent {
+  id: string
+  name: string
+  connectedAt: string
+}
+
+export interface TokenPair {
+  accessToken: string
+  refreshToken: string
+  expiresIn: number
+}
+
+export const lifetimes = {
+  /** How long a pairing code shown in the app can be typed in. */
+  pairingCode: 10 * 60,
+  authorizationCode: 5 * 60,
+  accessToken: 60 * 60,
+  /** An agent that isn't used for this long has to be signed in again. */
+  refreshToken: 60 * 24 * 60 * 60,
+}
+
 const keys = {
   meta: (id: string) => `clouded:conn:${id}`,
   items: (id: string) => `clouded:items:${id}`,
   rev: (id: string) => `clouded:rev:${id}`,
   extras: (id: string) => `clouded:extras:${id}`,
   secret: (print: string) => `clouded:secret:${print}`,
+  grants: (id: string) => `clouded:grants:${id}`,
+  pairing: (print: string) => `clouded:pairing:${print}`,
 }
 
 const emptyExtras = (): Extras => ({ events: [], calendarAvailable: false, stats: [], eventRequests: [] })
@@ -57,30 +104,25 @@ const emptyExtras = (): Extras => ({ events: [], calendarAvailable: false, stats
 export interface NewConnection {
   connectionId: string
   deviceSecret: string
-  agentSecret: string
 }
 
-/** Sets up a new connection and returns its two secrets. This is the only time they exist in the clear here. */
+/** Sets up a new connection and returns the phone's secret. This is the only time it exists in the clear here. */
 export async function createConnection(store: KeyValueStore, now: Date, timeZone?: string): Promise<NewConnection> {
   const id = newId()
   const deviceSecret = newSecret("cld")
-  const agentSecret = newSecret("cla")
   const dataKey = await newDataKey()
 
   const meta: ConnectionMeta = {
     id,
     createdAt: now.toISOString(),
     keyForDevice: await wrapDataKey(dataKey, deviceSecret),
-    keyForAgent: await wrapDataKey(dataKey, agentSecret),
     deviceFingerprint: await fingerprint(deviceSecret),
-    agentFingerprint: await fingerprint(agentSecret),
     allowsChanges: true,
     timeZone: timeZone && isValidTimeZone(timeZone) ? timeZone : "UTC",
   }
   await store.set(keys.meta(id), JSON.stringify(meta))
   await store.set(keys.secret(meta.deviceFingerprint), JSON.stringify({ id, role: "device" }))
-  await store.set(keys.secret(meta.agentFingerprint), JSON.stringify({ id, role: "agent" }))
-  return { connectionId: id, deviceSecret, agentSecret }
+  return { connectionId: id, deviceSecret }
 }
 
 /** Opens the connection a secret belongs to, or returns `null` when the secret is unknown or has the wrong role. */
@@ -88,15 +130,16 @@ export async function openWorkspace(store: KeyValueStore, secret: string, role: 
   if (!secret) return null
   const found = await store.get(keys.secret(await fingerprint(secret)))
   if (!found) return null
-  const pointer = JSON.parse(found) as { id: string; role: Role }
-  if (pointer.role !== role) return null
+  const pointer = JSON.parse(found) as SecretPointer
+  // A refresh token gets new tokens; it can't read anything itself.
+  if (pointer.role !== role || pointer.use === "refresh") return null
 
   const rawMeta = await store.get(keys.meta(pointer.id))
   if (!rawMeta) return null
   const meta = JSON.parse(rawMeta) as ConnectionMeta
   try {
-    const dataKey = await unwrapDataKey(role === "device" ? meta.keyForDevice : meta.keyForAgent, secret)
-    return new Workspace(store, meta, await Vault.open(dataKey))
+    const dataKey = await unwrapDataKey(pointer.key ?? meta.keyForDevice, secret)
+    return new Workspace(store, meta, await Vault.open(dataKey), dataKey)
   } catch {
     return null
   }
@@ -120,6 +163,8 @@ export interface SyncRequest {
   stats?: MonthlyStats[]
   /** Ids of event requests the phone has added to the calendar, or given up on. */
   handledEventRequests?: string[]
+  /** Ids of signed-in agents the person removed. */
+  revokedAgents?: string[]
 }
 
 export interface SyncResponse {
@@ -127,6 +172,10 @@ export interface SyncResponse {
   /** What agents changed since `cursor`. */
   changes: SyncChange[]
   eventRequests: EventRequest[]
+  /** The agents the person has signed in. */
+  agents: ConnectedAgent[]
+  /** `true` while a link for agents that can't sign in exists. */
+  hasLink: boolean
 }
 
 export class Workspace {
@@ -139,6 +188,8 @@ export class Workspace {
     private readonly store: KeyValueStore,
     readonly meta: ConnectionMeta,
     private readonly vault: Vault,
+    /** Kept so new secrets can be given their own wrapped copy. */
+    private readonly dataKey: Uint8Array,
   ) {}
 
   get timeZone(): string {
@@ -280,20 +331,186 @@ export class Workspace {
       allowsChanges: request.allowsChanges ?? this.meta.allowsChanges,
     })
 
-    return { cursor: newest, changes, eventRequests: (await this.extras()).eventRequests }
+    for (const grantId of request.revokedAgents ?? []) await this.revokeGrant(grantId)
+
+    return {
+      cursor: newest,
+      changes,
+      eventRequests: (await this.extras()).eventRequests,
+      agents: await this.connectedAgents(),
+      hasLink: this.meta.linkFingerprint !== undefined,
+    }
+  }
+
+  // MARK: Agent access
+
+  /**
+   * Makes the secret link for agents that can't sign in, replacing any earlier one.
+   * Returns the new secret; the old link stops working.
+   */
+  async createLink(): Promise<string> {
+    await this.removeLink()
+    const secret = newSecret("cla")
+    const print = await fingerprint(secret)
+    const pointer: SecretPointer = { id: this.meta.id, role: "agent", key: await wrapDataKey(this.dataKey, secret) }
+    await this.store.set(keys.secret(print), JSON.stringify(pointer))
+    await this.saveMeta({ linkFingerprint: print })
+    return secret
+  }
+
+  async removeLink(): Promise<void> {
+    if (!this.meta.linkFingerprint) return
+    await this.store.del([keys.secret(this.meta.linkFingerprint)])
+    delete this.meta.linkFingerprint
+    await this.saveMeta({})
+  }
+
+  /**
+   * A short code the person types on the sign-in page to prove an agent is theirs.
+   * The code also unlocks the data key for the short time it is valid. It is short enough to
+   * type, so it is far weaker than the other secrets; it lasts minutes and works once.
+   */
+  async createPairingCode(): Promise<string> {
+    const code = newPairingCode()
+    const pairing: Pairing = { id: this.meta.id, key: await wrapDataKey(this.dataKey, code) }
+    await this.store.set(keys.pairing(await fingerprint(code)), JSON.stringify(pairing), lifetimes.pairingCode)
+    return code
+  }
+
+  /** Gives a signed-in agent its first tokens. */
+  async createGrant(clientId: string, name: string, now: Date): Promise<TokenPair> {
+    return this.issueTokens({ id: newId(), name, clientId, createdAt: now.toISOString(), access: "", refresh: "" })
+  }
+
+  /** Swaps a grant's tokens for new ones. The old ones stop working. */
+  async renewGrant(grantId: string): Promise<TokenPair | null> {
+    const grant = (await this.grants()).find((candidate) => candidate.id === grantId)
+    if (!grant) return null
+    await this.store.del([keys.secret(grant.access), keys.secret(grant.refresh)])
+    return this.issueTokens(grant)
+  }
+
+  private async issueTokens(grant: AgentGrant): Promise<TokenPair> {
+    const accessToken = newSecret("clt")
+    const refreshToken = newSecret("clr")
+    const base = { id: this.meta.id, role: "agent" as const, grant: grant.id, clientId: grant.clientId }
+    const access: SecretPointer = { ...base, use: "access", key: await wrapDataKey(this.dataKey, accessToken) }
+    const refresh: SecretPointer = { ...base, use: "refresh", key: await wrapDataKey(this.dataKey, refreshToken) }
+    const updated: AgentGrant = { ...grant, access: await fingerprint(accessToken), refresh: await fingerprint(refreshToken) }
+
+    await this.store.set(keys.secret(updated.access), JSON.stringify(access), lifetimes.accessToken)
+    await this.store.set(keys.secret(updated.refresh), JSON.stringify(refresh), lifetimes.refreshToken)
+    await this.store.hset(keys.grants(this.meta.id), { [grant.id]: JSON.stringify(updated) })
+    return { accessToken, refreshToken, expiresIn: lifetimes.accessToken }
+  }
+
+  private async grants(): Promise<AgentGrant[]> {
+    const stored = await this.store.hgetall(keys.grants(this.meta.id))
+    return Object.values(stored).map((entry) => JSON.parse(entry) as AgentGrant)
+  }
+
+  /** Signed-in agents that can still get in, oldest first. */
+  async connectedAgents(): Promise<ConnectedAgent[]> {
+    const live: ConnectedAgent[] = []
+    for (const grant of await this.grants()) {
+      // Once its refresh token has run out, a grant can never be used again.
+      if (await this.store.get(keys.secret(grant.refresh))) {
+        live.push({ id: grant.id, name: grant.name, connectedAt: grant.createdAt })
+      } else {
+        await this.store.hdel(keys.grants(this.meta.id), [grant.id])
+      }
+    }
+    return live.sort((first, second) => first.connectedAt.localeCompare(second.connectedAt))
+  }
+
+  /** The data key wrapped under `secret`, with the connection it belongs to. */
+  async sealedKey(secret: string): Promise<{ id: string; key: string }> {
+    return { id: this.meta.id, key: await wrapDataKey(this.dataKey, secret) }
+  }
+
+  async revokeGrant(grantId: string): Promise<void> {
+    const grant = (await this.grants()).find((candidate) => candidate.id === grantId)
+    if (!grant) return
+    await this.store.del([keys.secret(grant.access), keys.secret(grant.refresh)])
+    await this.store.hdel(keys.grants(this.meta.id), [grantId])
   }
 
   /** Erases the connection and everything stored for it. */
   async destroy(): Promise<void> {
     const id = this.meta.id
+    const tokens = (await this.grants()).flatMap((grant) => [keys.secret(grant.access), keys.secret(grant.refresh)])
     await this.store.del([
       keys.meta(id),
       keys.items(id),
       keys.rev(id),
       keys.extras(id),
+      keys.grants(id),
       keys.secret(this.meta.deviceFingerprint),
-      keys.secret(this.meta.agentFingerprint),
+      ...(this.meta.linkFingerprint ? [keys.secret(this.meta.linkFingerprint)] : []),
+      ...tokens,
     ])
+  }
+}
+
+interface Pairing {
+  id: string
+  key: string
+}
+
+/**
+ * Opens the connection a pairing code belongs to and uses the code up.
+ * Returns `null` for a code that is wrong, already used or too old.
+ */
+export async function redeemPairingCode(store: KeyValueStore, code: string): Promise<Workspace | null> {
+  if (!code) return null
+  const key = keys.pairing(await fingerprint(code))
+  const found = await store.get(key)
+  if (!found) return null
+  await store.del([key])
+  const pairing = JSON.parse(found) as Pairing
+  const rawMeta = await store.get(keys.meta(pairing.id))
+  if (!rawMeta) return null
+  try {
+    const dataKey = await unwrapDataKey(pairing.key, code)
+    return new Workspace(store, JSON.parse(rawMeta) as ConnectionMeta, await Vault.open(dataKey), dataKey)
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Opens the connection a refresh token belongs to, for swapping its tokens.
+ * Returns the grant it belongs to as well, or `null` when the token is unknown.
+ */
+export async function openWithRefreshToken(
+  store: KeyValueStore,
+  refreshToken: string,
+): Promise<{ workspace: Workspace; grantId: string; clientId: string } | null> {
+  if (!refreshToken) return null
+  const found = await store.get(keys.secret(await fingerprint(refreshToken)))
+  if (!found) return null
+  const pointer = JSON.parse(found) as SecretPointer
+  if (pointer.use !== "refresh" || !pointer.key || !pointer.grant || !pointer.clientId) return null
+  const rawMeta = await store.get(keys.meta(pointer.id))
+  if (!rawMeta) return null
+  try {
+    const dataKey = await unwrapDataKey(pointer.key, refreshToken)
+    const workspace = new Workspace(store, JSON.parse(rawMeta) as ConnectionMeta, await Vault.open(dataKey), dataKey)
+    return { workspace, grantId: pointer.grant, clientId: pointer.clientId }
+  } catch {
+    return null
+  }
+}
+
+/** Opens a connection from what `Workspace.sealedKey` produced for a one-time authorization code. */
+export async function openWithCode(store: KeyValueStore, sealed: { id: string; key: string }, code: string): Promise<Workspace | null> {
+  const rawMeta = await store.get(keys.meta(sealed.id))
+  if (!rawMeta) return null
+  try {
+    const dataKey = await unwrapDataKey(sealed.key, code)
+    return new Workspace(store, JSON.parse(rawMeta) as ConnectionMeta, await Vault.open(dataKey), dataKey)
+  } catch {
+    return null
   }
 }
 
@@ -329,5 +546,6 @@ export function parseSyncRequest(body: unknown): SyncRequest | string {
     calendarAvailable: typeof input.calendarAvailable === "boolean" ? input.calendarAvailable : undefined,
     stats: list<MonthlyStats>(input.stats),
     handledEventRequests: list<unknown>(input.handledEventRequests)?.filter((id): id is string => typeof id === "string"),
+    revokedAgents: list<unknown>(input.revokedAgents)?.filter((id): id is string => typeof id === "string"),
   }
 }

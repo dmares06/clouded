@@ -27,17 +27,45 @@ export async function withStore(handler: (store: KeyValueStore) => Promise<Respo
   return handler(store)
 }
 
-/** Answers an MCP request from an agent holding `secret`. */
-export async function serveMcp(store: KeyValueStore, secret: string, request: Request, now: Date = new Date()): Promise<Response> {
+/** The site's public address, for links that agents and phones are given. */
+export function publicOrigin(request: Request): string {
+  return process.env.CLOUDED_PUBLIC_URL?.replace(/\/$/, "") ?? new URL(request.url).origin
+}
+
+/** Lets agents that run in a browser call these routes. No cookies are involved, so any origin may. */
+export const corsHeaders = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+  "Access-Control-Allow-Headers": "Authorization, Content-Type, Mcp-Protocol-Version, Mcp-Session-Id",
+  "Access-Control-Max-Age": "86400",
+}
+
+export const preflight = () => new Response(null, { status: 204, headers: corsHeaders })
+
+/** Who is calling, for rate limits. */
+export function callerAddress(request: Request): string {
+  return request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown"
+}
+
+/**
+ * Answers an MCP request from an agent holding `secret`.
+ * @param signIn `true` on the address agents sign in to, so a refusal tells them how to.
+ */
+export async function serveMcp(store: KeyValueStore, secret: string, request: Request, signIn = false, now: Date = new Date()): Promise<Response> {
   const workspace = await openWorkspace(store, secret, "agent")
   if (!workspace) {
-    return problem(401, "This Clouded agent link isn't valid. The person can create a new one in Clouded on their phone.", {
-      "WWW-Authenticate": "Bearer",
+    const challenge = signIn
+      ? `Bearer resource_metadata="${publicOrigin(request)}/.well-known/oauth-protected-resource"`
+      : "Bearer"
+    return problem(401, "Clouded doesn't recognise this agent. The person can connect it again from Clouded on their phone.", {
+      "WWW-Authenticate": challenge,
+      ...(signIn ? corsHeaders : {}),
     })
   }
   const reply = await handleMcp(workspace, await request.text(), now)
-  await workspace.saveMeta({ lastAgentAt: now.toISOString() })
-  return reply === null ? new Response(null, { status: 202 }) : json(reply)
+  const headers = signIn ? corsHeaders : {}
+  if (reply === null) return new Response(null, { status: 202, headers })
+  return Response.json(reply, { headers: { "Cache-Control": "no-store", ...headers } })
 }
 
 export const postOnly = () => problem(405, "Send MCP messages with POST.", { Allow: "POST" })

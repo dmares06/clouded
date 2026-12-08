@@ -4,32 +4,54 @@
  */
 export interface KeyValueStore {
   get(key: string): Promise<string | null>
-  set(key: string, value: string): Promise<void>
+  /** Stores a value. With `ttlSeconds` it disappears on its own after that long. */
+  set(key: string, value: string, ttlSeconds?: number): Promise<void>
   del(keys: string[]): Promise<void>
   hgetall(key: string): Promise<Record<string, string>>
   hset(key: string, fields: Record<string, string>): Promise<void>
   hdel(key: string, fields: string[]): Promise<void>
   /** Adds `amount` to a counter and returns its new value. */
   incrby(key: string, amount: number): Promise<number>
+  /** Makes a key disappear after `seconds`. */
+  expire(key: string, seconds: number): Promise<void>
 }
 
 export class MemoryStore implements KeyValueStore {
   private strings = new Map<string, string>()
   private hashes = new Map<string, Map<string, string>>()
+  private expiries = new Map<string, number>()
+
+  /** Drops the key if its time is up. */
+  private checkExpiry(key: string) {
+    const expiry = this.expiries.get(key)
+    if (expiry !== undefined && expiry <= Date.now()) {
+      this.strings.delete(key)
+      this.hashes.delete(key)
+      this.expiries.delete(key)
+    }
+  }
 
   async get(key: string) {
+    this.checkExpiry(key)
     return this.strings.get(key) ?? null
   }
 
-  async set(key: string, value: string) {
+  async set(key: string, value: string, ttlSeconds?: number) {
     this.strings.set(key, value)
+    if (ttlSeconds === undefined) this.expiries.delete(key)
+    else this.expiries.set(key, Date.now() + ttlSeconds * 1000)
   }
 
   async del(keys: string[]) {
     for (const key of keys) {
       this.strings.delete(key)
       this.hashes.delete(key)
+      this.expiries.delete(key)
     }
+  }
+
+  async expire(key: string, seconds: number) {
+    if (this.strings.has(key) || this.hashes.has(key)) this.expiries.set(key, Date.now() + seconds * 1000)
   }
 
   async hgetall(key: string) {
@@ -48,6 +70,7 @@ export class MemoryStore implements KeyValueStore {
   }
 
   async incrby(key: string, amount: number) {
+    this.checkExpiry(key)
     const next = Number(this.strings.get(key) ?? "0") + amount
     this.strings.set(key, String(next))
     return next
@@ -79,8 +102,13 @@ export class RedisRestStore implements KeyValueStore {
     return this.command<string | null>("GET", key)
   }
 
-  async set(key: string, value: string) {
-    await this.command("SET", key, value)
+  async set(key: string, value: string, ttlSeconds?: number) {
+    if (ttlSeconds === undefined) await this.command("SET", key, value)
+    else await this.command("SET", key, value, "EX", Math.max(1, Math.ceil(ttlSeconds)))
+  }
+
+  async expire(key: string, seconds: number) {
+    await this.command("EXPIRE", key, Math.max(1, Math.ceil(seconds)))
   }
 
   async del(keys: string[]) {

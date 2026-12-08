@@ -18,6 +18,8 @@ export interface Todo {
   hasDueTime: boolean
   recurrence?: RepeatRule
   focusMinutes: number
+  /** The goal this task is a step toward. */
+  goalID?: string
 }
 
 export interface Goal {
@@ -26,6 +28,8 @@ export interface Goal {
   isCompleted: boolean
   createdAt: string
   completedAt?: string
+  /** The day the person wants to have achieved it by. */
+  targetDate?: string
 }
 
 export interface Note {
