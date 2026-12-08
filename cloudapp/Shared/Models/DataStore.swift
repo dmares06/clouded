@@ -438,12 +438,14 @@ final class DataStore: ObservableObject {
 
     // MARK: - Goals
 
-    func addGoal(title: String) {
-        guard !title.trimmingCharacters(in: .whitespaces).isEmpty else { return }
+    @discardableResult
+    func addGoal(title: String) -> GoalItem? {
+        guard !title.trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
         let newGoal = GoalItem(title: title.trimmingCharacters(in: .whitespaces))
         goals = [newGoal] + goals
         saveGoals()
         incrementStat { $0.goalsCreated += 1 }
+        return newGoal
     }
 
     func toggleGoal(_ item: GoalItem) {
