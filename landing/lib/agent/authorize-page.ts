@@ -29,7 +29,7 @@ const styles = `
           background: #fff; color: #121826; }
   .error { color: #c62828; font-weight: 600; }
   .actions { display: flex; gap: 12px; margin-top: 20px; }
-  button { flex: 1; padding: 12px; border-radius: 10px; border: 1px solid #c7e1f7; font: 600 16px/1.2 inherit; cursor: pointer;
+  button { flex: 1; padding: 12px; border-radius: 10px; border: 1px solid #c7e1f7; font: inherit; font-weight: 600; cursor: pointer;
            background: #fff; color: #121826; }
   button.primary { background: #0288d1; border-color: #0288d1; color: #fff; }
   ol { margin: 0 0 16px; padding-left: 20px; color: #4d5c75; }

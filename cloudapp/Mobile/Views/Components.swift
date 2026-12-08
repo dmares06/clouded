@@ -209,7 +209,7 @@ struct SyncMenu: View {
             Text(syncStatus.summary)
             Button("Sync Now", systemImage: "arrow.triangle.2.circlepath") { model.syncNow() }
             Divider()
-            Button(agent.isConnected ? "AI Agents: Connected" : "Connect an AI Agent", systemImage: "sparkles") {
+            Button(agent.isConnected ? "AI Agents: On" : "Connect an AI Agent", systemImage: "sparkles") {
                 showingAgents = true
             }
             Divider()

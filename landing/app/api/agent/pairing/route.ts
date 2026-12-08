@@ -1,4 +1,5 @@
 import { bearerToken, json, problem, publicOrigin, withStore } from "@/lib/agent/http"
+import { storedDate } from "@/lib/agent/time"
 import { lifetimes, openWorkspace } from "@/lib/agent/workspace"
 
 export const dynamic = "force-dynamic"
@@ -12,7 +13,7 @@ export async function POST(request: Request) {
     return json(
       {
         code,
-        expiresAt: new Date(Date.now() + lifetimes.pairingCode * 1000).toISOString(),
+        expiresAt: storedDate(new Date(Date.now() + lifetimes.pairingCode * 1000)),
         // The address the person adds to their agent.
         serverUrl: `${publicOrigin(request)}/api/mcp`,
       },

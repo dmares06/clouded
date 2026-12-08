@@ -180,7 +180,8 @@ final class DataStore: ObservableObject {
         categoryID: UUID? = nil,
         dueDate: Date? = nil,
         hasDueTime: Bool = false,
-        recurrence: Recurrence? = nil
+        recurrence: Recurrence? = nil,
+        goalID: UUID? = nil
     ) -> TodoItem? {
         guard !title.trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
         let newTodo = TodoItem(
@@ -188,7 +189,8 @@ final class DataStore: ObservableObject {
             categoryID: categoryID,
             dueDate: dueDate,
             hasDueTime: hasDueTime,
-            recurrence: recurrence
+            recurrence: recurrence,
+            goalID: goalID
         )
         todos = [newTodo] + todos
         saveTodos()
@@ -199,7 +201,7 @@ final class DataStore: ObservableObject {
     /// Adds a task from free text, reading any date, time or repeat rule out of it
     /// ("call mom Friday at 3pm") and suggesting a category when none is given.
     @discardableResult
-    func addSmartTodo(text: String, categoryID: UUID? = nil, now: Date = Date()) -> TodoItem? {
+    func addSmartTodo(text: String, categoryID: UUID? = nil, goalID: UUID? = nil, now: Date = Date()) -> TodoItem? {
         let parsed = SmartCapture.parse(text, now: now)
         let category = categoryID ?? SmartCapture.suggestCategory(for: parsed.title, categories: categories, todos: todos)
         return addTodo(
@@ -207,7 +209,8 @@ final class DataStore: ObservableObject {
             categoryID: category,
             dueDate: parsed.dueDate,
             hasDueTime: parsed.hasDueTime,
-            recurrence: parsed.recurrence
+            recurrence: parsed.recurrence,
+            goalID: goalID
         )
     }
 
@@ -454,9 +457,46 @@ final class DataStore: ObservableObject {
         saveGoals()
     }
 
+    /// Deletes a goal. Its steps stay as ordinary tasks.
     func deleteGoal(_ item: GoalItem) {
         goals = goals.filter { $0.id != item.id }
         saveGoals()
+        unlinkSteps(ofGoals: [item.id])
+    }
+
+    func setGoalTargetDate(_ item: GoalItem, date: Date?) {
+        goals = goals.map { $0.id == item.id ? $0.withTargetDate(date) : $0 }
+        saveGoals()
+    }
+
+    /// The tasks that are steps toward a goal: open ones first, soonest due at the top, then finished ones.
+    func steps(for goalID: UUID) -> [TodoItem] {
+        let steps = todos.filter { $0.goalID == goalID }
+        let open = steps.filter { !$0.isCompleted }.sorted { first, second in
+            switch (first.dueDate, second.dueDate) {
+            case let (firstDue?, secondDue?): return firstDue < secondDue
+            case (.some, nil): return true
+            case (nil, .some): return false
+            case (nil, nil): return first.createdAt < second.createdAt
+            }
+        }
+        let done = steps.filter(\.isCompleted).sorted {
+            ($0.completedAt ?? $0.createdAt) > ($1.completedAt ?? $1.createdAt)
+        }
+        return open + done
+    }
+
+    func progress(for goalID: UUID) -> GoalProgress {
+        GoalProgress(steps: todos.filter { $0.goalID == goalID })
+    }
+
+    private func unlinkSteps(ofGoals goalIDs: Set<UUID>) {
+        guard todos.contains(where: { todo in todo.goalID.map { goalIDs.contains($0) } ?? false }) else { return }
+        todos = todos.map { todo in
+            guard let goalID = todo.goalID, goalIDs.contains(goalID) else { return todo }
+            return todo.withGoal(nil)
+        }
+        saveTodos()
     }
 
     func updateGoal(_ item: GoalItem, title: String) {
@@ -466,8 +506,10 @@ final class DataStore: ObservableObject {
     }
 
     func clearCompletedGoals() {
+        let cleared = Set(goals.filter(\.isCompleted).map(\.id))
         goals = goals.filter { !$0.isCompleted }
         saveGoals()
+        unlinkSteps(ofGoals: cleared)
     }
 
     // MARK: - Persistence

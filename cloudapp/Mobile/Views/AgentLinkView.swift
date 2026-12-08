@@ -1,19 +1,26 @@
 import SwiftUI
 import UIKit
 
-/// Connect an AI agent to Clouded: create the private link, copy it, choose whether the agent
-/// may make changes, and turn the link off again.
+/// AI agents: turn agent access on, sign an agent in with a code, see and remove the agents that
+/// are connected, and make a secret link for an agent that can't sign in.
 struct AgentLinkView: View {
     @EnvironmentObject private var agent: AgentLink
     @Environment(\.dismiss) private var dismiss
-    @State private var copied = false
+    @State private var copied: String?
     @State private var confirmingDisconnect = false
+    @State private var confirmingNewLink = false
 
     var body: some View {
         NavigationStack {
             Form {
-                if let url = agent.agentURL {
-                    connected(url)
+                if agent.isConnected {
+                    signIn
+                    connectedAgents
+                    link
+                    permissions
+                    syncStatus
+                    failure
+                    turnOff
                 } else {
                     notConnected
                 }
@@ -25,17 +32,25 @@ struct AgentLinkView: View {
                     Button("Done") { dismiss() }
                 }
             }
+            .task(id: agent.isConnected) {
+                // Picks up an agent that signed in while this screen was open.
+                while agent.isConnected, !Task.isCancelled {
+                    agent.clearExpiredSignInCode()
+                    if agent.signInCode != nil { await agent.sync() }
+                    try? await Task.sleep(for: .seconds(5))
+                }
+            }
         }
     }
 
-    // MARK: Not connected
+    // MARK: Off
 
     @ViewBuilder private var notConnected: some View {
         Section {
             VStack(alignment: .leading, spacing: 10) {
                 Label("Let your AI agent help", systemImage: "sparkles")
                     .font(.headline)
-                Text("Your agent can read your goals, tasks, projects, notes, brain dumps and upcoming calendar events, then plan with you: break a goal into steps, add tasks and events, and check on your progress.")
+                Text("Your agent can read your goals, tasks, projects, notes, brain dumps and upcoming calendar events, then plan with you: break a goal into dated steps, add tasks, routines and events, and check on your progress.")
                     .font(.subheadline)
                     .foregroundStyle(CloudTheme.textSecondary)
             }
@@ -47,48 +62,125 @@ struct AgentLinkView: View {
                 Task { await agent.connect() }
             } label: {
                 HStack {
-                    Text("Create Agent Link")
+                    Text("Turn On Agent Access")
                     Spacer()
                     if agent.isBusy { ProgressView() }
                 }
             }
             .disabled(agent.isBusy)
         } footer: {
-            Text("Creating a link stores an encrypted copy of your Clouded items and upcoming events on Clouded's server so your agent can reach them. Disconnecting erases that copy.")
+            Text("This stores an encrypted copy of your Clouded items and upcoming events on Clouded's server so your agents can reach them. Turning it off erases that copy.")
         }
 
         failure
     }
 
-    // MARK: Connected
+    // MARK: Sign in
 
-    @ViewBuilder private func connected(_ url: URL) -> some View {
+    @ViewBuilder private var signIn: some View {
         Section {
-            Text(Self.masked(url))
-                .font(.footnote.monospaced())
-                .foregroundStyle(CloudTheme.textSecondary)
-                .lineLimit(2)
-            Button {
-                UIPasteboard.general.string = url.absoluteString
-                copied = true
-            } label: {
-                Label(copied ? "Copied" : "Copy Link", systemImage: copied ? "checkmark" : "doc.on.doc")
+            copyRow(title: "Server address", value: AgentLink.serverURL, shown: AgentLink.serverURL)
+
+            if let code = agent.signInCode {
+                VStack(spacing: 6) {
+                    Text(code.code)
+                        .font(.system(.largeTitle, design: .monospaced).weight(.bold))
+                        .kerning(2)
+                        .textSelection(.enabled)
+                        .accessibilityLabel("Sign-in code \(code.code.map { String($0) }.joined(separator: " "))")
+                    Text("Type this on your agent's sign-in page. Works once, until \(code.expiresAt.formatted(date: .omitted, time: .shortened)).")
+                        .font(.footnote)
+                        .foregroundStyle(CloudTheme.textSecondary)
+                        .multilineTextAlignment(.center)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 6)
             }
-            ShareLink(item: url) {
-                Label("Share Link", systemImage: "square.and.arrow.up")
+
+            Button {
+                Task { await agent.showSignInCode() }
+            } label: {
+                HStack {
+                    Text(agent.signInCode == nil ? "Show Sign-In Code" : "Get a New Code")
+                    Spacer()
+                    if agent.isBusy { ProgressView() }
+                }
+            }
+            .disabled(agent.isBusy)
+        } header: {
+            Text("Connect an agent")
+        } footer: {
+            Text("In Claude, Codex or another agent, add a custom connector (remote MCP server) with the server address. When it asks you to sign in, type the code shown here.")
+        }
+    }
+
+    @ViewBuilder private var connectedAgents: some View {
+        Section("Connected agents") {
+            if agent.agents.isEmpty {
+                Text("No agent has signed in yet")
+                    .foregroundStyle(CloudTheme.textSecondary)
+            }
+            ForEach(agent.agents) { connected in
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(connected.name)
+                        Text("Connected \(connected.connectedAt.formatted(date: .abbreviated, time: .omitted))")
+                            .font(.caption)
+                            .foregroundStyle(CloudTheme.textSecondary)
+                    }
+                    Spacer()
+                    Button("Remove", role: .destructive) {
+                        Task { await agent.remove(connected) }
+                    }
+                    .buttonStyle(.borderless)
+                }
+            }
+        }
+    }
+
+    // MARK: Link
+
+    @ViewBuilder private var link: some View {
+        Section {
+            if let url = agent.agentURL {
+                copyRow(title: "Secret link", value: url.absoluteString, shown: Self.masked(url))
+                Button("Replace With a New Link") { confirmingNewLink = true }
+                    .disabled(agent.isBusy)
+                Button("Turn Off Link", role: .destructive) {
+                    Task { await agent.removeLink() }
+                }
+                .disabled(agent.isBusy)
+            } else {
+                Button("Create a Secret Link") {
+                    Task { await agent.createLink() }
+                }
+                .disabled(agent.isBusy)
             }
         } header: {
-            Text("Your agent link")
+            Text("Agents that can't sign in")
         } footer: {
-            Text("Add this link to your agent as a remote MCP server (also called a custom connector). Anyone with the link can read your Clouded items, so treat it like a password.")
+            Text("Some agents only accept a web address. A secret link works for those, but anyone who has the link can read your Clouded items, so treat it like a password and prefer signing in when your agent supports it.")
         }
+        .confirmationDialog("Replace the link?", isPresented: $confirmingNewLink, titleVisibility: .visible) {
+            Button("Replace Link") {
+                Task { await agent.createLink() }
+            }
+        } message: {
+            Text("The current link stops working. Any agent using it needs the new one.")
+        }
+    }
 
+    // MARK: Settings
+
+    @ViewBuilder private var permissions: some View {
         Section {
             Toggle("Let agents make changes", isOn: $agent.allowsChanges)
         } footer: {
             Text("When this is off, agents can read but can't add, edit or delete anything.")
         }
+    }
 
+    @ViewBuilder private var syncStatus: some View {
         Section {
             LabeledContent("Status", value: statusText)
             Button("Sync Now") {
@@ -96,23 +188,23 @@ struct AgentLinkView: View {
             }
             .disabled(agent.status == .syncing)
         } footer: {
-            Text("Clouded trades changes with your agent whenever you open the app or change something, and now and then in the background. What your agent adds shows up the next time that happens.")
+            Text("Clouded trades changes with your agents whenever you open the app or change something, and now and then in the background. What an agent adds shows up the next time that happens.")
         }
+    }
 
-        failure
-
+    @ViewBuilder private var turnOff: some View {
         Section {
-            Button("Disconnect Agents", role: .destructive) { confirmingDisconnect = true }
+            Button("Turn Off Agent Access", role: .destructive) { confirmingDisconnect = true }
                 .disabled(agent.isBusy)
         }
         .confirmationDialog(
-            "Disconnect your agents?", isPresented: $confirmingDisconnect, titleVisibility: .visible
+            "Turn off agent access?", isPresented: $confirmingDisconnect, titleVisibility: .visible
         ) {
-            Button("Disconnect", role: .destructive) {
+            Button("Turn Off", role: .destructive) {
                 Task { await agent.disconnect() }
             }
         } message: {
-            Text("The link stops working and the copy on Clouded's server is erased. Everything stays in the app.")
+            Text("Every agent loses access and the copy on Clouded's server is erased. Everything stays in the app.")
         }
     }
 
@@ -123,6 +215,28 @@ struct AgentLinkView: View {
                     .font(.footnote)
                     .foregroundStyle(CloudTheme.dangerRed)
             }
+        }
+    }
+
+    // MARK: Pieces
+
+    /// A value with a Copy button. `shown` can hide part of a secret.
+    private func copyRow(title: String, value: String, shown: String) -> some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.caption)
+                    .foregroundStyle(CloudTheme.textSecondary)
+                Text(shown)
+                    .font(.footnote.monospaced())
+                    .lineLimit(2)
+            }
+            Spacer()
+            Button(copied == value ? "Copied" : "Copy") {
+                UIPasteboard.general.string = value
+                copied = value
+            }
+            .buttonStyle(.borderless)
         }
     }
 

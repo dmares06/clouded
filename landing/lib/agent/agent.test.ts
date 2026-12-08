@@ -686,7 +686,11 @@ describe("signing an agent in", () => {
 
   async function pairingCode(deviceSecret: string) {
     const response = await pairingRoute(jsonPost("/api/agent/pairing", {}, deviceSecret))
-    return (await response.json()) as { code: string; serverUrl: string }
+    const body = (await response.json()) as { code: string; serverUrl: string; expiresAt: string }
+    expect(body.code).toMatch(/^[A-Z2-9]{4}-[A-Z2-9]{4}$/)
+    expect(body.serverUrl).toBe(`${site}/api/mcp`)
+    expect(body.expiresAt).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/)
+    return body
   }
 
   const authorizeFields = (clientId: string, extra: Record<string, string> = {}) => ({
@@ -748,6 +752,8 @@ describe("signing an agent in", () => {
 
     const synced = (await (await syncRoute(jsonPost("/api/agent/sync", { cursor: 0, changes: [] }, deviceSecret))).json()) as { agents: { name: string }[] }
     expect(synced.agents.map((agent) => agent.name)).toEqual(["Claude"])
+    // Dates the app reads never carry fractions of a second.
+    expect((synced.agents[0] as unknown as { connectedAt: string }).connectedAt).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/)
   })
 
   it("shows a sign-in page that names the agent and escapes what it sends", async () => {

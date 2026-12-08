@@ -16,6 +16,8 @@ struct TodoItem: Identifiable, Codable, Equatable {
     let recurrence: Recurrence?
     /// Minutes of completed focus sessions started on this task.
     let focusMinutes: Int
+    /// The goal this task is a step toward, if any.
+    let goalID: UUID?
 
     init(
         id: UUID = UUID(),
@@ -28,7 +30,8 @@ struct TodoItem: Identifiable, Codable, Equatable {
         completedAt: Date? = nil,
         hasDueTime: Bool = false,
         recurrence: Recurrence? = nil,
-        focusMinutes: Int = 0
+        focusMinutes: Int = 0,
+        goalID: UUID? = nil
     ) {
         self.id = id
         self.title = title
@@ -41,6 +44,7 @@ struct TodoItem: Identifiable, Codable, Equatable {
         self.hasDueTime = dueDate != nil && hasDueTime
         self.recurrence = recurrence
         self.focusMinutes = max(0, focusMinutes)
+        self.goalID = goalID
     }
 
     /// Fields added after the first release are optional on disk and in iCloud, so older data still loads.
@@ -58,7 +62,8 @@ struct TodoItem: Identifiable, Codable, Equatable {
             hasDueTime: try values.decodeIfPresent(Bool.self, forKey: .hasDueTime) ?? false,
             // An unknown repeat rule from a newer version is dropped rather than failing the whole task.
             recurrence: try? values.decodeIfPresent(Recurrence.self, forKey: .recurrence),
-            focusMinutes: try values.decodeIfPresent(Int.self, forKey: .focusMinutes) ?? 0
+            focusMinutes: try values.decodeIfPresent(Int.self, forKey: .focusMinutes) ?? 0,
+            goalID: try values.decodeIfPresent(UUID.self, forKey: .goalID)
         )
     }
 
@@ -84,7 +89,8 @@ struct TodoItem: Identifiable, Codable, Equatable {
             categoryID: categoryID,
             dueDate: nextDue,
             hasDueTime: hasDueTime,
-            recurrence: recurrence
+            recurrence: recurrence,
+            goalID: goalID
         )
     }
 
@@ -110,6 +116,11 @@ struct TodoItem: Identifiable, Codable, Equatable {
         copy(recurrence: .some(recurrence))
     }
 
+    /// Makes the task a step toward a goal, or takes it off its goal with `nil`.
+    func withGoal(_ goalID: UUID?) -> TodoItem {
+        copy(goalID: .some(goalID))
+    }
+
     func addingFocus(minutes: Int) -> TodoItem {
         copy(focusMinutes: focusMinutes + max(0, minutes))
     }
@@ -124,7 +135,8 @@ struct TodoItem: Identifiable, Codable, Equatable {
         completedAt: Date?? = nil,
         hasDueTime: Bool? = nil,
         recurrence: Recurrence?? = nil,
-        focusMinutes: Int? = nil
+        focusMinutes: Int? = nil,
+        goalID: UUID?? = nil
     ) -> TodoItem {
         TodoItem(
             id: id,
@@ -137,7 +149,8 @@ struct TodoItem: Identifiable, Codable, Equatable {
             completedAt: completedAt ?? self.completedAt,
             hasDueTime: hasDueTime ?? self.hasDueTime,
             recurrence: recurrence ?? self.recurrence,
-            focusMinutes: focusMinutes ?? self.focusMinutes
+            focusMinutes: focusMinutes ?? self.focusMinutes,
+            goalID: goalID ?? self.goalID
         )
     }
 }

@@ -70,7 +70,7 @@ export default function PrivacyPage() {
             it on. While it is on, a copy of your tasks, goals, projects, notes, brain dumps,
             categories, monthly totals and upcoming calendar events is stored on our server so your
             agent can read and change them. The copy is encrypted with a key that only your iPhone
-            and your agent link can unlock. Anything your agent reads is sent to the company that
+            and the agents you connect can unlock. Anything your agent reads is sent to the company that
             runs that agent and is covered by its privacy policy. Disconnecting in the app turns the
             link off and erases the copy from our server.
           </p>

@@ -44,6 +44,13 @@ struct AgentEvent: Codable, Equatable {
     }
 }
 
+/// An agent the person signed in.
+struct ConnectedAgent: Codable, Equatable, Identifiable {
+    let id: String
+    let name: String
+    let connectedAt: Date
+}
+
 /// Everything besides the items that one sync sends.
 struct AgentSyncExtras {
     var timeZone: String
@@ -51,12 +58,32 @@ struct AgentSyncExtras {
     var events: [AgentEvent]
     var calendarAvailable: Bool
     var stats: [MonthlyStats]
+    /// Ids of signed-in agents the person removed since the last sync.
+    var revokedAgents: [String] = []
 }
 
 struct AgentSyncResponse: Equatable {
     let cursor: Int
     let changes: [AgentChange]
     let eventRequests: [AgentEventRequest]
+    /// The agents that are signed in.
+    let agents: [ConnectedAgent]
+    /// Whether a link for agents that can't sign in exists on the server.
+    let hasLink: Bool
+
+    init(
+        cursor: Int,
+        changes: [AgentChange],
+        eventRequests: [AgentEventRequest],
+        agents: [ConnectedAgent] = [],
+        hasLink: Bool = false
+    ) {
+        self.cursor = cursor
+        self.changes = changes
+        self.eventRequests = eventRequests
+        self.agents = agents
+        self.hasLink = hasLink
+    }
 }
 
 enum AgentSyncError: Error {
@@ -164,6 +191,7 @@ enum AgentSync {
             "calendarAvailable": extras.calendarAvailable,
             "stats": try jsonObject(extras.stats),
             "handledEventRequests": state.handledEventRequests,
+            "revokedAgents": extras.revokedAgents,
         ]
         return try JSONSerialization.data(withJSONObject: body)
     }
@@ -202,7 +230,17 @@ enum AgentSync {
             let requestData = try JSONSerialization.data(withJSONObject: rawRequests)
             eventRequests = try decoder.decode([AgentEventRequest].self, from: requestData)
         }
-        return AgentSyncResponse(cursor: cursor, changes: changes, eventRequests: eventRequests)
+        var agents: [ConnectedAgent] = []
+        if let rawAgents = body["agents"] as? [Any] {
+            agents = try decoder.decode([ConnectedAgent].self, from: JSONSerialization.data(withJSONObject: rawAgents))
+        }
+        return AgentSyncResponse(
+            cursor: cursor,
+            changes: changes,
+            eventRequests: eventRequests,
+            agents: agents,
+            hasLink: body["hasLink"] as? Bool ?? false
+        )
     }
 
     /// Puts the agents' changes into the store and returns what to remember for the next sync.

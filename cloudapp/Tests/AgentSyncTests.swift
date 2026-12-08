@@ -112,12 +112,40 @@ final class AgentSyncTests: XCTestCase {
         XCTAssertEqual(outgoing(state).map(\.ref.id), [task.id.uuidString])
     }
 
+    func testAnAgentsGoalArrivesWithItsTargetDateAndSteps() throws {
+        let goalID = "0A0B0C0D-1111-4222-8333-444455556666"
+        let stepID = "0F1E2D3C-4B5A-4978-8695-A4B3C2D1E0F9"
+        let goal = Data("""
+        {"id":"\(goalID)","title":"Dunk a basketball","isCompleted":false,"createdAt":"2026-12-02T10:00:00Z","targetDate":"2027-04-01T04:00:00Z"}
+        """.utf8)
+        let step = Data("""
+        {"id":"\(stepID)","title":"Squats","isCompleted":false,"createdAt":"2026-12-02T10:00:00Z","hasDueTime":false,"focusMinutes":0,"goalID":"\(goalID)"}
+        """.utf8)
+        let response = AgentSyncResponse(
+            cursor: 2,
+            changes: [
+                AgentChange(ref: SyncRecordRef(kind: .goal, id: goalID), payload: goal),
+                AgentChange(ref: SyncRecordRef(kind: .todo, id: stepID), payload: step),
+            ],
+            eventRequests: []
+        )
+
+        let state = AgentSync.apply(response, to: store, snapshot: AgentSync.snapshot(of: store), state: AgentSyncState())
+
+        let saved = try XCTUnwrap(store.goals.first)
+        XCTAssertNotNil(saved.targetDate)
+        XCTAssertEqual(store.steps(for: saved.id).map(\.title), ["Squats"])
+        XCTAssertEqual(store.progress(for: saved.id), GoalProgress(steps: store.todos))
+        XCTAssertTrue(outgoing(state).isEmpty)
+    }
+
     // MARK: Wire format
 
     func testTheRequestCarriesItemsAsJSONObjects() throws {
         let task = try XCTUnwrap(store.addTodo(title: "Stretch"))
         let extras = AgentSyncExtras(
-            timeZone: "America/Chicago", allowsChanges: false, events: [], calendarAvailable: true, stats: []
+            timeZone: "America/Chicago", allowsChanges: false, events: [], calendarAvailable: true, stats: [],
+            revokedAgents: ["agent-1"]
         )
         var state = AgentSyncState()
         state.cursor = 4
@@ -132,6 +160,7 @@ final class AgentSyncTests: XCTestCase {
         XCTAssertEqual(body["allowsChanges"] as? Bool, false)
         XCTAssertEqual(body["timeZone"] as? String, "America/Chicago")
         XCTAssertEqual(body["handledEventRequests"] as? [String], ["request-1"])
+        XCTAssertEqual(body["revokedAgents"] as? [String], ["agent-1"])
         let payload = try XCTUnwrap(changes.first?["payload"] as? [String: Any])
         XCTAssertEqual(payload["id"] as? String, task.id.uuidString)
         XCTAssertEqual(changes.first?["kind"] as? String, "Todo")
@@ -147,7 +176,9 @@ final class AgentSyncTests: XCTestCase {
                     {"kind":"Goal","id":"GONE","payload":null},
                     {"kind":"Stats","id":"2026-12","payload":null}],
          "eventRequests":[{"id":"request-1","title":"Practice","start":"2026-12-03T23:00:00Z","end":"2026-12-04T00:00:00Z",
-                           "isAllDay":false,"location":"Gym","createdAt":"2026-12-02T10:00:00Z"}]}
+                           "isAllDay":false,"location":"Gym","createdAt":"2026-12-02T10:00:00Z"}],
+         "agents":[{"id":"agent-1","name":"Claude","connectedAt":"2026-12-01T09:00:00Z"}],
+         "hasLink":true}
         """.utf8)
 
         let response = try AgentSync.parseResponse(reply)
@@ -158,6 +189,8 @@ final class AgentSyncTests: XCTestCase {
         XCTAssertNil(response.changes.last?.payload)
         XCTAssertEqual(response.eventRequests.first?.title, "Practice")
         XCTAssertEqual(response.eventRequests.first?.start, Fixture.date(2026, 12, 3, 23, 0))
+        XCTAssertEqual(response.agents, [ConnectedAgent(id: "agent-1", name: "Claude", connectedAt: Fixture.date(2026, 12, 1, 9, 0))])
+        XCTAssertTrue(response.hasLink)
         XCTAssertThrowsError(try AgentSync.parseResponse(Data("[]".utf8)))
     }
 

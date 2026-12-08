@@ -7,7 +7,7 @@ import { fingerprint, newDataKey, newId, newPairingCode, newSecret, unwrapDataKe
 import type { CalendarEvent, EventRequest, Kind, MonthlyStats, Payloads } from "./model"
 import { isKind, kinds, recordName } from "./model"
 import type { KeyValueStore } from "./store"
-import { isValidTimeZone } from "./time"
+import { isValidTimeZone, storedDate } from "./time"
 
 /** What the server knows about a connection without being able to read its data. */
 export interface ConnectionMeta {
@@ -379,7 +379,8 @@ export class Workspace {
 
   /** Gives a signed-in agent its first tokens. */
   async createGrant(clientId: string, name: string, now: Date): Promise<TokenPair> {
-    return this.issueTokens({ id: newId(), name, clientId, createdAt: now.toISOString(), access: "", refresh: "" })
+    // Stored without fractions of a second, the way the app reads dates.
+    return this.issueTokens({ id: newId(), name, clientId, createdAt: storedDate(now), access: "", refresh: "" })
   }
 
   /** Swaps a grant's tokens for new ones. The old ones stop working. */
