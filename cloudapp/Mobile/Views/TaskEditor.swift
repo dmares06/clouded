@@ -104,22 +104,22 @@ struct TaskEditor: View {
     }
 
     @ViewBuilder private var onThisDay: some View {
-        let agenda = agenda
+        let items = agenda
         Section {
-            if agenda.isEmpty {
+            if items.isEmpty {
                 Text("Nothing yet").foregroundStyle(CloudTheme.textSecondary)
             }
-            ForEach(agenda.timed.prefix(agendaLimit)) { item in
+            ForEach(items.timed.prefix(agendaLimit)) { item in
                 agendaRow(item)
             }
-            if agenda.timed.count > agendaLimit {
-                Text("+\(agenda.timed.count - agendaLimit) more")
+            if items.timed.count > agendaLimit {
+                Text("+\(items.timed.count - agendaLimit) more")
                     .font(.caption)
                     .foregroundStyle(CloudTheme.textSecondary)
             }
-            if !agenda.anytime.isEmpty {
+            if !items.anytime.isEmpty {
                 Label(
-                    agenda.anytime.count == 1 ? "1 other task due, no time set" : "\(agenda.anytime.count) other tasks due, no time set",
+                    items.anytime.count == 1 ? "1 other task due, no time set" : "\(items.anytime.count) other tasks due, no time set",
                     systemImage: "checklist"
                 )
                 .font(.footnote)
