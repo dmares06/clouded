@@ -32,7 +32,7 @@ struct GoalsView: View {
                     .accessibilityElement(children: .combine)
 
                     QuickAddField(placeholder: "Add a goal") { title in
-                        withAnimation { _ = store.addGoal(title: title) }
+                        withAnimation { store.addGoal(title: title) }
                     }
                     .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 8, trailing: 0))
                     .listRowBackground(Color.clear)

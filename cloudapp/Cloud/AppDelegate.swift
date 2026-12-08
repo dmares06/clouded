@@ -10,11 +10,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var hotKeyMonitor: Any?
     private let syncStatus = SyncStatusModel()
     private var cloudSync: CloudSyncEngine?
-    private lazy var agentAccess = AgentAccessController(
-        dataStore: panelManager.dataStore,
-        calendar: panelManager.calendarManager
-    )
-    private var agentAccessWindow: NSWindow?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
@@ -33,7 +28,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         panelManager.setup()
         startCloudSync()
-        agentAccess.startIfEnabled()
 
         // Global hotkey: Cmd+Shift+C
         hotKeyMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
@@ -72,9 +66,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             menu.addItem(.separator())
         }
 
-        menu.addItem(withTitle: "Agent Access…", action: #selector(showAgentAccess), keyEquivalent: "")
-        menu.addItem(.separator())
-
         let launchItem = NSMenuItem(
             title: "Launch at Login",
             action: #selector(toggleLaunchAtLogin),
@@ -106,21 +97,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         alert.alertStyle = .informational
         alert.addButton(withTitle: "OK")
         alert.runModal()
-    }
-
-    // MARK: - Agent Access
-
-    @objc private func showAgentAccess() {
-        if agentAccessWindow == nil {
-            let window = NSWindow(contentViewController: NSHostingController(rootView: AgentAccessView(controller: agentAccess)))
-            window.title = "Agent Access"
-            window.styleMask = [.titled, .closable]
-            window.isReleasedWhenClosed = false
-            window.center()
-            agentAccessWindow = window
-        }
-        NSApp.activate(ignoringOtherApps: true)
-        agentAccessWindow?.makeKeyAndOrderFront(nil)
     }
 
     @objc private func quitApp() {
@@ -178,7 +154,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
-        agentAccess.shutDown()
         if let monitor = hotKeyMonitor {
             NSEvent.removeMonitor(monitor)
         }
