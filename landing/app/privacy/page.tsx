@@ -14,7 +14,7 @@ export default function PrivacyPage() {
       </Link>
 
       <h1 className="text-3xl font-bold mb-8">Privacy Policy</h1>
-      <p className="text-sm text-muted-foreground mb-8">Last updated: March 19, 2026</p>
+      <p className="text-sm text-muted-foreground mb-8">Last updated: December 8, 2026</p>
 
       <div className="prose prose-neutral dark:prose-invert max-w-none space-y-6">
         <section>
@@ -60,6 +60,19 @@ export default function PrivacyPage() {
           <p className="text-muted-foreground">
             This website uses Vercel Analytics to collect anonymous, aggregate page view data.
             No personally identifiable information is collected. No cookies are used for tracking.
+          </p>
+        </section>
+
+        <section>
+          <h2 className="text-xl font-semibold mb-3">Connecting an AI Agent (Optional)</h2>
+          <p className="text-muted-foreground">
+            The iPhone app lets you connect an AI agent of your choice. This is off unless you turn
+            it on. While it is on, a copy of your tasks, goals, projects, notes, brain dumps,
+            categories, monthly totals and upcoming calendar events is stored on our server so your
+            agent can read and change them. The copy is encrypted with a key that only your iPhone
+            and the agents you connect can unlock. Anything your agent reads is sent to the company that
+            runs that agent and is covered by its privacy policy. Disconnecting in the app turns the
+            link off and erases the copy from our server.
           </p>
         </section>
 

@@ -55,6 +55,37 @@ Build for production:
 pnpm build
 ```
 
+## AI agents
+
+The iPhone app can connect to a personal AI agent (any agent that supports remote MCP servers,
+such as Claude or Codex). In the app, open the cloud menu and choose **Connect an AI Agent**.
+
+- **Signing in (preferred).** Add `https://<site>/api/mcp` to the agent as a custom connector.
+  The agent opens Clouded's sign-in page; the person types the one-time code the app shows under
+  **Show Sign-In Code**. The agent then holds tokens that refresh on their own, and it appears
+  under **Connected agents**, where it can be removed.
+- **Secret link.** For agents that only accept a web address, the app can create a link that
+  carries its own secret. It can be replaced or turned off at any time.
+
+The agent can read goals, tasks, projects, notes, brain dumps and upcoming calendar events, and
+add or change them. A goal has a target date and a checklist of steps (tasks linked to it), so an
+agent can turn "dunk a basketball" into dated steps, routines and calendar events in one go, and
+the person sees the goal's progress bar fill as they check steps off.
+
+How it fits together:
+
+- `landing/app/api/mcp` is the MCP server; `landing/lib/agent` holds its tools, storage and the
+  OAuth sign-in (`/api/oauth/*`, `/.well-known/*`). Each connection has its own encrypted copy of
+  the person's items.
+- `cloudapp/MobileShared/AgentSync.swift` and `cloudapp/Mobile/AgentLink.swift` keep that copy in
+  step with the app. Changes an agent makes arrive the next time the app syncs, and then travel
+  to the person's other devices through iCloud.
+- The site needs a Redis database for this: set `KV_REST_API_URL` and `KV_REST_API_TOKEN`
+  (or `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN`). Without them the agent routes
+  answer 503 in production; in development they use memory.
+- The app reaches the site at `CloudedConfig.agentServerURL`. Set `CLOUDED_PUBLIC_URL` on the
+  site if it is served from more than one domain, so sign-in always uses the same address.
+
 ## Contributing
 
 Issues and pull requests are welcome. If you change behavior, docs, or public messaging, keep the app and landing site consistent.

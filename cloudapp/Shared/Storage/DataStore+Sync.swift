@@ -59,8 +59,10 @@ extension DataStore {
         }
     }
 
-    /// Merges items and deletions fetched from iCloud, without reporting them back to the sync engine.
-    func applyRemote(items: [RemoteItem], deletions: [RemoteDeletion], localDeviceID: String) {
+    /// Merges items and deletions that came from somewhere else.
+    /// - Parameter reportChanges: `false` for changes fetched from iCloud, so they aren't uploaded again.
+    ///   `true` for changes an agent made, so iCloud and the other devices hear about them.
+    func applyRemote(items: [RemoteItem], deletions: [RemoteDeletion], localDeviceID: String, reportChanges: Bool = false) {
         var batch = RemoteBatch()
         items.forEach { batch.add($0, localDeviceID: localDeviceID) }
         deletions.forEach { batch.delete($0, localDeviceID: localDeviceID) }
@@ -75,7 +77,7 @@ extension DataStore {
             goals: batch.merge(goals, kind: .goal, upserts: batch.goals, newestFirst: true, date: \.createdAt),
             peerStats: batch.mergePeerStats(peerStats)
         )
-        replaceCollections(update, reportChanges: false)
+        replaceCollections(update, reportChanges: reportChanges)
     }
 
     // MARK: - Helpers

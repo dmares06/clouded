@@ -1,10 +1,12 @@
 import SwiftUI
 
 /// Edit a task's title, category, due date and time, and how often it repeats.
+/// Picking a day on the month calendar shows what's already on it, so a time can be chosen around it.
 struct TaskEditor: View {
     let task: TodoItem
     @EnvironmentObject private var store: DataStore
     @EnvironmentObject private var reminders: TaskReminders
+    @EnvironmentObject private var calendar: CalendarModel
     @Environment(\.dismiss) private var dismiss
     @State private var title = ""
     @State private var categoryID: UUID?
@@ -12,6 +14,10 @@ struct TaskEditor: View {
     @State private var hasDueTime = false
     @State private var dueDate = Date()
     @State private var recurrence: Recurrence?
+    @State private var dayEvents: [UpcomingEvent] = []
+
+    /// How many of the day's items are listed before "+N more".
+    private let agendaLimit = 6
 
     var body: some View {
         NavigationStack {
@@ -28,9 +34,16 @@ struct TaskEditor: View {
                     Toggle("Due date", isOn: $hasDueDate.animation())
                     if hasDueDate {
                         DatePicker("Date", selection: $dueDate, displayedComponents: .date)
-                        Toggle("Add a time", isOn: $hasDueTime.animation())
+                            .datePickerStyle(.graphical)
+                            .tint(CloudTheme.accentBlue)
+                        Toggle("Set a time", isOn: $hasDueTime.animation())
                         if hasDueTime {
                             DatePicker("Time", selection: $dueDate, displayedComponents: .hourAndMinute)
+                            if let warning = conflictNote {
+                                Label(warning, systemImage: "exclamationmark.circle")
+                                    .font(.footnote)
+                                    .foregroundStyle(CloudTheme.dangerRed)
+                            }
                         }
                     }
                     Picker("Repeat", selection: $recurrence) {
@@ -39,6 +52,10 @@ struct TaskEditor: View {
                     }
                 } footer: {
                     Text(reminderNote)
+                }
+
+                if hasDueDate {
+                    onThisDay
                 }
             }
             .navigationTitle("Edit Task")
@@ -51,6 +68,9 @@ struct TaskEditor: View {
                 }
             }
             .onAppear(perform: load)
+            .onChange(of: selectedDay, initial: true) { _, day in
+                dayEvents = calendar.events(on: day)
+            }
             // A repeating task needs a date to repeat from.
             .onChange(of: recurrence) { _, newValue in
                 if newValue != nil, !hasDueDate {
@@ -65,6 +85,82 @@ struct TaskEditor: View {
             }
         }
         .presentationDetents([.medium, .large])
+    }
+
+    // MARK: The picked day
+
+    private var selectedDay: Date {
+        Calendar.current.startOfDay(for: dueDate)
+    }
+
+    private var agenda: DayAgenda {
+        DayAgenda(day: selectedDay, events: dayEvents, tasks: store.todos, excluding: task.id)
+    }
+
+    /// Names what the chosen time runs into, if anything.
+    private var conflictNote: String? {
+        guard hasDueDate, hasDueTime, let first = agenda.conflicts(at: dueDate).first else { return nil }
+        return "Overlaps with \(first.title) at \(first.start.formatted(date: .omitted, time: .shortened))."
+    }
+
+    @ViewBuilder private var onThisDay: some View {
+        let items = agenda
+        Section {
+            if items.isEmpty {
+                Text("Nothing yet").foregroundStyle(CloudTheme.textSecondary)
+            }
+            ForEach(items.timed.prefix(agendaLimit)) { item in
+                agendaRow(item)
+            }
+            if items.timed.count > agendaLimit {
+                Text("+\(items.timed.count - agendaLimit) more")
+                    .font(.caption)
+                    .foregroundStyle(CloudTheme.textSecondary)
+            }
+            if !items.anytime.isEmpty {
+                Label(
+                    items.anytime.count == 1 ? "1 other task due, no time set" : "\(items.anytime.count) other tasks due, no time set",
+                    systemImage: "checklist"
+                )
+                .font(.footnote)
+                .foregroundStyle(CloudTheme.textSecondary)
+            }
+        } header: {
+            Text("On \(selectedDay.formatted(.dateTime.weekday(.wide).month().day()))")
+        } footer: {
+            if !calendar.hasAccess {
+                Text("Turn on calendar access on the Today screen to see your events here.")
+            }
+        }
+    }
+
+    private func agendaRow(_ item: DayAgenda.Item) -> some View {
+        HStack(spacing: 10) {
+            RoundedRectangle(cornerRadius: 2)
+                .fill(barColor(for: item))
+                .frame(width: 4, height: 30)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(item.title).lineLimit(1)
+                Text(timeText(for: item))
+                    .font(.caption)
+                    .foregroundStyle(CloudTheme.textSecondary)
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private func barColor(for item: DayAgenda.Item) -> Color {
+        switch item {
+        case .event(let event): return event.colorHex.map { Color(hex: $0) } ?? CloudTheme.accentBlue
+        case .task: return CloudTheme.checkGreen
+        }
+    }
+
+    private func timeText(for item: DayAgenda.Item) -> String {
+        switch item {
+        case .event(let event): return event.timeRange
+        case .task(let task): return "Task · \(item.start.formatted(date: .omitted, time: .shortened))" + (task.recurrence == nil ? "" : " · repeats")
+        }
     }
 
     private var reminderNote: String {
