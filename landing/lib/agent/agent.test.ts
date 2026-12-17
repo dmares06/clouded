@@ -534,7 +534,7 @@ describe("the web routes", () => {
   it("limits how many connections one network can create", async () => {
     const from = (address: string) => {
       const request = post("https://clouded.example/api/agent/connections", {})
-      request.headers.set("x-forwarded-for", address)
+      request.headers.set("cf-connecting-ip", address)
       return request
     }
     for (let attempt = 0; attempt < 10; attempt += 1) {
@@ -662,7 +662,7 @@ describe("signing an agent in", () => {
   const formPost = (path: string, fields: Record<string, string>) =>
     new Request(site + path, {
       method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded", "x-forwarded-for": `192.0.2.${network}` },
+      headers: { "Content-Type": "application/x-www-form-urlencoded", "cf-connecting-ip": `192.0.2.${network}` },
       body: new URLSearchParams(fields).toString(),
     })
   const listGoals = { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "list_goals", arguments: {} } }
@@ -672,7 +672,7 @@ describe("signing an agent in", () => {
   async function phone() {
     // Each test's phone is on its own network, so the limit on new connections doesn't count them together.
     const request = jsonPost("/api/agent/connections", { timeZone: newYork })
-    request.headers.set("x-forwarded-for", `203.0.113.${++phones}`)
+    request.headers.set("cf-connecting-ip", `203.0.113.${++phones}`)
     const created = await connectRoute(request)
     const { deviceSecret } = (await created.json()) as Record<string, string>
     await syncRoute(jsonPost("/api/agent/sync", { cursor: 0, changes: [goalFromPhone] }, deviceSecret))

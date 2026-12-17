@@ -1,0 +1,13 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // The site and the agent server, on Cloudflare Workers. See README.md for deploying.
+  "name": "clouded",
+  "main": ".open-next/worker.js",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "assets": { "directory": ".open-next/assets", "binding": "ASSETS" },
+  "services": [{ "binding": "WORKER_SELF_REFERENCE", "service": "clouded" }],
+  "d1_databases": [{ "binding": "DB", "database_name": "clouded", "database_id": "9f347f3d-f099-4fd0-90e2-577de4a31c9b", "migrations_dir": "migrations" }],
+  // Request logs stay off: they record full addresses, and an agent's secret link is an address.
+  "observability": { "enabled": true, "logs": { "enabled": true, "invocation_logs": false }, "traces": { "enabled": false } }
+}

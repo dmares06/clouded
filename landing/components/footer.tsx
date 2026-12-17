@@ -2,7 +2,9 @@
 
 import { motion } from "framer-motion"
 import Link from "next/link"
-import { Github, Mail, Cloud } from "lucide-react"
+import { Cloud, Github, LifeBuoy } from "lucide-react"
+
+import { support } from "@/lib/support"
 
 const DOWNLOAD_URL = "https://github.com/dmares06/clouded/releases/latest/download/Clouded.dmg"
 
@@ -20,7 +22,7 @@ const footerLinks = {
 
 const socialLinks = [
   { name: "GitHub", icon: Github, href: "https://github.com/dmares06/clouded" },
-  { name: "Email", icon: Mail, href: "mailto:support@getclouded.com" },
+  { name: "Support", icon: LifeBuoy, href: support.href },
 ]
 
 export function Footer() {

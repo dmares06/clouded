@@ -20,7 +20,7 @@ Marketing site for Clouded, the local-first macOS productivity app.
 - [Tailwind CSS](https://tailwindcss.com/) 4
 - [Framer Motion](https://www.framer.com/motion/) for scroll-driven animations and transitions
 - [shadcn/ui](https://ui.shadcn.com/) (Radix UI primitives, New York style)
-- [Vercel Analytics](https://vercel.com/analytics)
+- [OpenNext for Cloudflare](https://opennext.js.org/cloudflare)
 
 ## Getting Started
 

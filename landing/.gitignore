@@ -16,3 +16,8 @@ node_modules/
 .next/
 .DS_Store
 *.tsbuildinfo
+
+# Cloudflare
+.open-next/
+.wrangler/
+.dev.vars*

@@ -42,9 +42,9 @@ export const corsHeaders = {
 
 export const preflight = () => new Response(null, { status: 204, headers: corsHeaders })
 
-/** Who is calling, for rate limits. */
+/** Who is calling, for rate limits. Cloudflare sets this header itself, so callers can't fake it. */
 export function callerAddress(request: Request): string {
-  return request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown"
+  return request.headers.get("cf-connecting-ip")?.trim() || "unknown"
 }
 
 /**
