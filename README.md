@@ -33,7 +33,7 @@ Open `cloudapp/Cloud.xcodeproj` in Xcode and run the `Cloud` target.
 
 Requirements:
 
-- Node.js 18+
+- Node.js 22+
 - pnpm
 
 Install dependencies:
@@ -49,10 +49,11 @@ Run the development server:
 pnpm dev
 ```
 
-Build for production:
+Deploy to Cloudflare (apply new database migrations first, if there are any):
 
 ```bash
-pnpm build
+pnpm exec wrangler d1 migrations apply clouded --remote
+pnpm run deploy
 ```
 
 ## AI agents
@@ -80,9 +81,9 @@ How it fits together:
 - `cloudapp/MobileShared/AgentSync.swift` and `cloudapp/Mobile/AgentLink.swift` keep that copy in
   step with the app. Changes an agent makes arrive the next time the app syncs, and then travel
   to the person's other devices through iCloud.
-- The site needs a Redis database for this: set `KV_REST_API_URL` and `KV_REST_API_TOKEN`
-  (or `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN`). Without them the agent routes
-  answer 503 in production; in development they use memory.
+- The site runs on Cloudflare Workers and keeps agent data in a D1 database, bound as `DB` in
+  `landing/wrangler.jsonc`. Without it the agent routes answer 503 in production; `pnpm dev` uses
+  memory.
 - The app reaches the site at `CloudedConfig.agentServerURL`. Set `CLOUDED_PUBLIC_URL` on the
   site if it is served from more than one domain, so sign-in always uses the same address.
 

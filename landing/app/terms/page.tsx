@@ -1,6 +1,8 @@
 import Link from "next/link"
 import type { Metadata } from "next"
 
+import { support } from "@/lib/support"
+
 export const metadata: Metadata = {
   title: "License - Clouded",
   description: "Open-source licensing information for the Clouded macOS app",
@@ -14,7 +16,7 @@ export default function TermsPage() {
       </Link>
 
       <h1 className="text-3xl font-bold mb-8">License</h1>
-      <p className="text-sm text-muted-foreground mb-8">Last updated: April 10, 2026</p>
+      <p className="text-sm text-muted-foreground mb-8">Last updated: December 16, 2026</p>
 
       <div className="prose prose-neutral dark:prose-invert max-w-none space-y-6">
         <section>
@@ -46,7 +48,7 @@ export default function TermsPage() {
         <section>
           <h2 className="text-xl font-semibold mb-3">Your Data</h2>
           <p className="text-muted-foreground">
-            All data created in Clouded is stored locally on your device. You are solely
+            Your data is stored on your devices and, if you use iCloud, in your iCloud account. You are solely
             responsible for backing up your data. We are not responsible for any data loss.
           </p>
         </section>
@@ -54,9 +56,9 @@ export default function TermsPage() {
         <section>
           <h2 className="text-xl font-semibold mb-3">Contact</h2>
           <p className="text-muted-foreground">
-            If you have questions about Clouded or its license, contact us at{" "}
-            <a href="mailto:support@getclouded.com" className="text-primary hover:underline">
-              support@getclouded.com
+            If you have questions about Clouded or its license, contact us through{" "}
+            <a href={support.href} className="text-primary hover:underline">
+              {support.label}
             </a>.
           </p>
         </section>

@@ -1,9 +1,11 @@
 import Link from "next/link"
 import type { Metadata } from "next"
 
+import { support } from "@/lib/support"
+
 export const metadata: Metadata = {
   title: "Privacy Policy - Clouded",
-  description: "Privacy policy for the Clouded macOS app",
+  description: "Privacy policy for Clouded on iPhone and Mac",
 }
 
 export default function PrivacyPage() {
@@ -14,52 +16,63 @@ export default function PrivacyPage() {
       </Link>
 
       <h1 className="text-3xl font-bold mb-8">Privacy Policy</h1>
-      <p className="text-sm text-muted-foreground mb-8">Last updated: December 8, 2026</p>
+      <p className="text-sm text-muted-foreground mb-8">Last updated: December 16, 2026</p>
 
       <div className="prose prose-neutral dark:prose-invert max-w-none space-y-6">
         <section>
           <h2 className="text-xl font-semibold mb-3">Overview</h2>
           <p className="text-muted-foreground">
-            Clouded is a macOS productivity app that stores all your data locally on your device.
-            We do not collect, transmit, or store any of your personal data on external servers.
+            Clouded is a productivity app for iPhone and Mac. It has no accounts, no ads
+            and no tracking. Your items are stored on your devices and, if you use
+            iCloud, in your own private iCloud account, which we can&apos;t read. We only
+            hold a copy of your items if you choose to connect an AI agent, described
+            below.
           </p>
         </section>
 
         <section>
-          <h2 className="text-xl font-semibold mb-3">Data Storage</h2>
+          <h2 className="text-xl font-semibold mb-3">Data Storage and iCloud Sync</h2>
           <p className="text-muted-foreground">
-            All your tasks, notes, projects, brain dumps, and settings are stored locally in
-            your macOS Application Support directory. No data leaves your device. There are no
-            user accounts, cloud sync, or analytics in the app itself.
+            Your tasks, goals, notes, projects, brain dumps, categories and monthly
+            totals are stored on your device. If you are signed in to iCloud, versions
+            of Clouded that sync also keep them in your private iCloud database, so they
+            stay the same on your iPhone and Mac. Apple stores that data under its own
+            privacy policy.
+          </p>
+          <p className="text-muted-foreground mt-3">
+            Deleting the app doesn&apos;t delete what is already in iCloud. You can remove it
+            in your device&apos;s iCloud storage settings.
           </p>
         </section>
 
         <section>
-          <h2 className="text-xl font-semibold mb-3">System Permissions</h2>
-          <p className="text-muted-foreground mb-2">Clouded requests the following system permissions:</p>
+          <h2 className="text-xl font-semibold mb-3">Permissions</h2>
+          <p className="text-muted-foreground mb-2">Clouded asks before using any of these:</p>
           <ul className="list-disc pl-6 space-y-2 text-muted-foreground">
             <li>
-              <strong>Calendar Access</strong> &mdash; Used to display your upcoming events in the
-              &quot;Up Next&quot; tab and to create calendar events for task due dates. Calendar data
-              is read locally via the EventKit framework and is never transmitted externally.
+              <strong>Calendar</strong> &mdash; Used to show your upcoming events and to add the
+              events you create. Clouded only sends calendar events to our server if you connect
+              an AI agent.
             </li>
             <li>
-              <strong>Microphone Access</strong> &mdash; Used for the voice input feature in Brain
-              Dump. Audio is processed on-device using Apple&apos;s Speech framework and is never
-              recorded or stored.
+              <strong>Microphone</strong> &mdash; Used only while you dictate a task or brain
+              dump. Clouded does not keep the recording or send it to our server.
             </li>
             <li>
-              <strong>Speech Recognition</strong> &mdash; Used to transcribe voice input into text.
-              Transcription is performed on-device by Apple&apos;s Speech framework.
+              <strong>Speech Recognition</strong> &mdash; Turns what you say into text using
+              Apple&apos;s speech recognition. This can happen on your device, or Apple may
+              process the audio on its servers.
+            </li>
+            <li>
+              <strong>Notifications</strong> &mdash; Used to remind you about tasks and focus sessions.
             </li>
           </ul>
         </section>
 
         <section>
-          <h2 className="text-xl font-semibold mb-3">Landing Page Analytics</h2>
+          <h2 className="text-xl font-semibold mb-3">Website</h2>
           <p className="text-muted-foreground">
-            This website uses Vercel Analytics to collect anonymous, aggregate page view data.
-            No personally identifiable information is collected. No cookies are used for tracking.
+            This website doesn&apos;t use analytics, advertising or tracking cookies.
           </p>
         </section>
 
@@ -71,16 +84,19 @@ export default function PrivacyPage() {
             categories, monthly totals and upcoming calendar events is stored on our server so your
             agent can read and change them. The copy is encrypted with a key that only your iPhone
             and the agents you connect can unlock. Anything your agent reads is sent to the company that
-            runs that agent and is covered by its privacy policy. Disconnecting in the app turns the
-            link off and erases the copy from our server.
+            runs that agent and is covered by its privacy policy. Turning off agent access in the app
+            disconnects every agent and erases the copy from our server. Turn it off before you delete
+            the app, because deleting the app doesn&apos;t erase the copy.
           </p>
         </section>
 
         <section>
-          <h2 className="text-xl font-semibold mb-3">Third-Party Services</h2>
+          <h2 className="text-xl font-semibold mb-3">Service Providers</h2>
           <p className="text-muted-foreground">
-            The Clouded app does not integrate with any third-party services, APIs, or analytics
-            platforms. Your data stays on your machine.
+            Clouded contains no advertising or analytics software. Apple provides iCloud
+            and speech recognition. If you connect an AI agent, the encrypted copy is
+            kept with the companies that host our server and its database. We do not
+            sell your data or share it for advertising.
           </p>
         </section>
 
@@ -95,9 +111,9 @@ export default function PrivacyPage() {
         <section>
           <h2 className="text-xl font-semibold mb-3">Contact</h2>
           <p className="text-muted-foreground">
-            If you have questions about this privacy policy, contact us at{" "}
-            <a href="mailto:support@getclouded.com" className="text-primary hover:underline">
-              support@getclouded.com
+            If you have questions about this privacy policy, contact us through{" "}
+            <a href={support.href} className="text-primary hover:underline">
+              {support.label}
             </a>.
           </p>
         </section>
