@@ -2,6 +2,7 @@ import ActivityKit
 import Foundation
 import os.log
 import UserNotifications
+import WidgetKit
 
 private let logger = Logger(subsystem: "com.clouded.app", category: "FocusTimer")
 
@@ -9,9 +10,7 @@ private let logger = Logger(subsystem: "com.clouded.app", category: "FocusTimer"
 /// running while the app is closed; a Live Activity and a local notification show it outside the app.
 @MainActor
 final class FocusTimer: ObservableObject {
-    enum Phase: String, Codable {
-        case idle, running, paused
-    }
+    typealias Phase = FocusTimerState.Phase
 
     @Published private(set) var phase: Phase = .idle
     @Published private(set) var isBreak = false
@@ -35,15 +34,7 @@ final class FocusTimer: ObservableObject {
     private var completionTimer: Timer?
     private static let notificationID = "clouded.focus.finished"
 
-    private enum Keys {
-        static let phase = "focus_phase"
-        static let isBreak = "focus_is_break"
-        static let endDate = "focus_end_date"
-        static let paused = "focus_paused_remaining"
-        static let title = "focus_title"
-        static let minutes = "focus_minutes"
-        static let taskID = "focus_task_id"
-    }
+    private typealias Keys = FocusTimerState.Keys
 
     init(dataStore: DataStore) {
         self.dataStore = dataStore
@@ -231,20 +222,25 @@ final class FocusTimer: ObservableObject {
 
     // MARK: - Persistence
 
+    /// Saves the timer where the Up Next widget can read it, and redraws the widget.
     private func persist() {
-        defaults.set(phase.rawValue, forKey: Keys.phase)
-        defaults.set(isBreak, forKey: Keys.isBreak)
-        defaults.set(endDate?.timeIntervalSince1970, forKey: Keys.endDate)
-        defaults.set(pausedRemaining, forKey: Keys.paused)
+        FocusTimerState(
+            phase: phase,
+            isBreak: isBreak,
+            endDate: endDate,
+            pausedRemaining: pausedRemaining,
+            sessionSeconds: sessionMinutes * 60,
+            title: focusTitle
+        ).save(to: defaults)
+        WidgetCenter.shared.reloadTimelines(ofKind: WidgetKinds.tasks)
     }
 
     private func restore() {
-        phase = defaults.string(forKey: Keys.phase).flatMap(Phase.init(rawValue:)) ?? .idle
-        isBreak = defaults.bool(forKey: Keys.isBreak)
-        let end = defaults.double(forKey: Keys.endDate)
-        endDate = end > 0 ? Date(timeIntervalSince1970: end) : nil
-        let paused = defaults.integer(forKey: Keys.paused)
-        pausedRemaining = paused > 0 ? paused : nil
+        let saved = FocusTimerState.load(from: defaults)
+        phase = saved.phase
+        isBreak = saved.isBreak
+        endDate = saved.endDate
+        pausedRemaining = saved.pausedRemaining
 
         if phase == .running, let endDate {
             if endDate <= Date() {
