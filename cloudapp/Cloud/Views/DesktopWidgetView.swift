@@ -49,7 +49,7 @@ struct DesktopTasksWidget: View {
 
                 Spacer()
 
-                let activeCount = dataStore.todos.filter { !$0.isCompleted }.count
+                let activeCount = dataStore.todos.filter { !$0.isCompleted && $0.goalID == nil }.count
                 if activeCount > 0 {
                     Text("\(activeCount)")
                         .font(.system(size: 10, weight: .bold))
@@ -64,7 +64,7 @@ struct DesktopTasksWidget: View {
             Divider().overlay(Color.white.opacity(0.1))
 
             // Task list
-            let active = dataStore.todos.filter { !$0.isCompleted }.prefix(6)
+            let active = dataStore.todos.filter { !$0.isCompleted && $0.goalID == nil }.prefix(6)
             if active.isEmpty {
                 HStack {
                     Spacer()

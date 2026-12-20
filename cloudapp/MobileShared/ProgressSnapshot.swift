@@ -64,12 +64,15 @@ struct ProgressSnapshot {
         goalsTotal == 0 ? 0 : Double(goalsCompleted) / Double(goalsTotal)
     }
 
-    init(store: DataStore, now: Date = Date(), calendar: Calendar = .current) {
+    /// - Parameter includeGoalSteps: `false` leaves out tasks that are steps toward a goal, as the
+    ///   home-screen widgets do; goal steps still show in the app's own lists.
+    init(store: DataStore, now: Date = Date(), calendar: Calendar = .current, includeGoalSteps: Bool = true) {
         let startOfToday = calendar.startOfDay(for: now)
         let startOfTomorrow = calendar.date(byAdding: .day, value: 1, to: startOfToday) ?? now
         let colors = Dictionary(store.categories.map { ($0.id, $0.colorHex) }, uniquingKeysWith: { first, _ in first })
 
-        let open = store.todos.filter { !$0.isCompleted }
+        let todos = includeGoalSteps ? store.todos : store.todos.filter { $0.goalID == nil }
+        let open = todos.filter { !$0.isCompleted }
         let rows = open.map { todo in
             TaskRow(
                 id: todo.id,
@@ -99,7 +102,7 @@ struct ProgressSnapshot {
             }
             .map(\.element)
         dueTodayOpen = open.filter { ($0.dueDate ?? .distantFuture) < startOfTomorrow }.count
-        completedToday = store.todos.filter { ($0.completedAt ?? .distantPast) >= startOfToday }.count
+        completedToday = todos.filter { ($0.completedAt ?? .distantPast) >= startOfToday }.count
             + store.projects.flatMap(\.tasks).filter { ($0.completedAt ?? .distantPast) >= startOfToday }.count
 
         activeGoals = store.goals.filter { !$0.isCompleted }.map { GoalRow(id: $0.id, title: $0.title) }

@@ -45,7 +45,7 @@ struct TasksProvider: AppIntentTimelineProvider {
 
     private func entries(for configuration: TasksWidgetIntent) -> [TasksEntry] {
         let now = Date()
-        let snapshot = ProgressSnapshot(store: DataStore(seedDefaultCategories: false))
+        let snapshot = ProgressSnapshot(store: DataStore(seedDefaultCategories: false), includeGoalSteps: false)
         let timer = FocusTimerState.load(from: StorageLocation.sharedDefaults)
         guard configuration.showsFocusTimer, timer.isActive(at: now) else {
             return [TasksEntry(date: now, snapshot: snapshot, focus: nil)]
