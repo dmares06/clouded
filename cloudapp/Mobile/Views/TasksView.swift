@@ -12,7 +12,7 @@ struct TasksView: View {
 
     var body: some View {
         let snapshot = ProgressSnapshot(store: store)
-        let completed = store.todos.filter(\.isCompleted)
+        let completed = store.todos.filter { $0.isCompleted && $0.goalID == nil }
 
         NavigationStack {
             List {

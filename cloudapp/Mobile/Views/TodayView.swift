@@ -29,6 +29,7 @@ struct TodayView: View {
                 .padding()
             }
             .cloudBackground()
+            .navigationDestination(for: GoalRoute.self) { GoalDetailView(goalID: $0.id) }
             .navigationTitle(Date().formatted(.dateTime.weekday(.wide).month().day()))
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) { SyncMenu() }
@@ -118,8 +119,20 @@ struct TodayView: View {
                             withAnimation(CloudTheme.springAnimation) { store.toggleGoal(item) }
                         }
                     }
-                    Text(goal.title).foregroundStyle(CloudTheme.textPrimary)
-                    Spacer()
+                    NavigationLink(value: GoalRoute(id: goal.id)) {
+                        HStack(spacing: 8) {
+                            Text(goal.title)
+                                .foregroundStyle(CloudTheme.textPrimary)
+                                .multilineTextAlignment(.leading)
+                            Spacer(minLength: 4)
+                            GoalStepsBadge(count: goal.openSteps)
+                            Image(systemName: "chevron.right")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(CloudTheme.textSecondary)
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
                 }
             }
         }

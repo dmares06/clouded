@@ -73,23 +73,42 @@ final class GoalStepsTests: XCTestCase {
         XCTAssertEqual(store.progress(for: goal.id).done, 1)
     }
 
-    func testTheWidgetSnapshotLeavesOutGoalSteps() throws {
+    func testGoalStepsStayInsideTheirGoal() throws {
         let goal = try addGoal("Run a 10k")
         let today = Date()
         _ = try XCTUnwrap(store.addTodo(title: "Easy run", dueDate: today, goalID: goal.id))
+        _ = try XCTUnwrap(store.addTodo(title: "Buy shoes", goalID: goal.id))
         let finishedStep = try XCTUnwrap(store.addTodo(title: "Sign up", goalID: goal.id))
         store.toggleTodo(finishedStep)
         _ = try XCTUnwrap(store.addTodo(title: "Call mom", dueDate: today))
 
-        let widget = ProgressSnapshot(store: store, now: today, includeGoalSteps: false)
-        XCTAssertEqual(widget.openTasks.map(\.title), ["Call mom"])
-        XCTAssertEqual(widget.dueTodayOpen, 1)
-        XCTAssertEqual(widget.completedToday, 0)
+        let snapshot = ProgressSnapshot(store: store, now: today)
 
-        let app = ProgressSnapshot(store: store, now: today)
-        XCTAssertEqual(Set(app.openTasks.map(\.title)), ["Easy run", "Call mom"])
-        XCTAssertEqual(app.dueTodayOpen, 2)
-        XCTAssertEqual(app.completedToday, 1)
+        XCTAssertEqual(snapshot.openTasks.map(\.title), ["Call mom"])
+        XCTAssertEqual(snapshot.dueTodayOpen, 1)
+        XCTAssertEqual(snapshot.completedToday, 0)
+        XCTAssertEqual(snapshot.activeGoals.first?.openSteps, 2)
+    }
+
+    func testAGoalWithEveryStepDoneHasNothingLeft() throws {
+        let goal = try addGoal("Read more")
+        let step = try XCTUnwrap(store.addTodo(title: "Pick a book", goalID: goal.id))
+        store.toggleTodo(step)
+
+        XCTAssertEqual(ProgressSnapshot(store: store).activeGoals.first?.openSteps, 0)
+    }
+
+    func testClearingDoneTasksKeepsFinishedGoalSteps() throws {
+        let goal = try addGoal("Run a 10k")
+        let step = try XCTUnwrap(store.addTodo(title: "Sign up", goalID: goal.id))
+        let chore = try XCTUnwrap(store.addTodo(title: "Laundry"))
+        store.toggleTodo(step)
+        store.toggleTodo(chore)
+
+        store.clearCompleted()
+
+        XCTAssertEqual(store.todos.map(\.title), ["Sign up"])
+        XCTAssertEqual(store.progress(for: goal.id).done, 1)
     }
 
     func testDeletingAGoalKeepsItsStepsAsPlainTasks() throws {

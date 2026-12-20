@@ -71,15 +71,22 @@ struct GoalsView: View {
 
     private func goalRow(_ goal: GoalItem) -> some View {
         let progress = store.progress(for: goal.id)
+        let stepsLeft = progress.total - progress.done
         return HStack(spacing: 12) {
             CheckCircle(isOn: goal.isCompleted) {
                 withAnimation(CloudTheme.springAnimation) { store.toggleGoal(goal) }
             }
             NavigationLink(value: GoalRoute(id: goal.id)) {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(goal.title)
-                        .strikethrough(goal.isCompleted)
-                        .foregroundStyle(goal.isCompleted ? CloudTheme.textSecondary : CloudTheme.textPrimary)
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(goal.title)
+                            .strikethrough(goal.isCompleted)
+                            .foregroundStyle(goal.isCompleted ? CloudTheme.textSecondary : CloudTheme.textPrimary)
+                        Spacer(minLength: 4)
+                        if !goal.isCompleted {
+                            GoalStepsBadge(count: stepsLeft)
+                        }
+                    }
                     if progress.total > 0 {
                         GoalProgressBar(progress: progress)
                     }
@@ -123,6 +130,26 @@ struct GoalProgressBar: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(progress.done) of \(progress.total) steps done")
+    }
+}
+
+/// A red flag with "2 to do" when a goal has steps left. Its steps stay off the task lists,
+/// so this is how you know there is work waiting inside the goal.
+struct GoalStepsBadge: View {
+    let count: Int
+
+    var body: some View {
+        if count > 0 {
+            Label("\(count) to do", systemImage: "flag.fill")
+                .labelStyle(CompactLabelStyle())
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(CloudTheme.dangerRed)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3)
+                .background(CloudTheme.dangerRed.opacity(0.12), in: Capsule())
+                .fixedSize()
+                .accessibilityLabel(count == 1 ? "1 task to do" : "\(count) tasks to do")
+        }
     }
 }
 

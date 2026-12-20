@@ -21,6 +21,8 @@ struct ProgressSnapshot {
     struct GoalRow: Identifiable, Equatable {
         let id: UUID
         let title: String
+        /// Steps toward the goal still to do. They show only on the goal, not in task lists.
+        var openSteps = 0
     }
 
     struct ProjectProgress: Identifiable, Equatable {
@@ -34,6 +36,7 @@ struct ProgressSnapshot {
 
     let date: Date
     /// Open tasks, most urgent first: overdue, due today, then undated (newest first), then later.
+    /// Steps toward a goal are left out: they live on their goal.
     let openTasks: [TaskRow]
     let completedToday: Int
     /// Open tasks due today or earlier.
@@ -64,14 +67,12 @@ struct ProgressSnapshot {
         goalsTotal == 0 ? 0 : Double(goalsCompleted) / Double(goalsTotal)
     }
 
-    /// - Parameter includeGoalSteps: `false` leaves out tasks that are steps toward a goal, as the
-    ///   home-screen widgets do; goal steps still show in the app's own lists.
-    init(store: DataStore, now: Date = Date(), calendar: Calendar = .current, includeGoalSteps: Bool = true) {
+    init(store: DataStore, now: Date = Date(), calendar: Calendar = .current) {
         let startOfToday = calendar.startOfDay(for: now)
         let startOfTomorrow = calendar.date(byAdding: .day, value: 1, to: startOfToday) ?? now
         let colors = Dictionary(store.categories.map { ($0.id, $0.colorHex) }, uniquingKeysWith: { first, _ in first })
 
-        let todos = includeGoalSteps ? store.todos : store.todos.filter { $0.goalID == nil }
+        let todos = store.todos.filter { $0.goalID == nil }
         let open = todos.filter { !$0.isCompleted }
         let rows = open.map { todo in
             TaskRow(
@@ -105,7 +106,12 @@ struct ProgressSnapshot {
         completedToday = todos.filter { ($0.completedAt ?? .distantPast) >= startOfToday }.count
             + store.projects.flatMap(\.tasks).filter { ($0.completedAt ?? .distantPast) >= startOfToday }.count
 
-        activeGoals = store.goals.filter { !$0.isCompleted }.map { GoalRow(id: $0.id, title: $0.title) }
+        let openStepsByGoal = Dictionary(
+            grouping: store.todos.filter { !$0.isCompleted }.compactMap(\.goalID), by: { $0 }
+        ).mapValues(\.count)
+        activeGoals = store.goals.filter { !$0.isCompleted }.map {
+            GoalRow(id: $0.id, title: $0.title, openSteps: openStepsByGoal[$0.id] ?? 0)
+        }
         goalsCompleted = store.goals.filter(\.isCompleted).count
         goalsTotal = store.goals.count
         month = store.currentMonthStats
