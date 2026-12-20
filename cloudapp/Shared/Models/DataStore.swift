@@ -298,8 +298,9 @@ final class DataStore: ObservableObject {
         saveTodos()
     }
 
+    /// Removes finished tasks. Finished steps toward a goal stay, since they count toward its progress.
     func clearCompleted() {
-        todos = todos.filter { !$0.isCompleted }
+        todos = todos.filter { !$0.isCompleted || $0.goalID != nil }
         saveTodos()
     }
 

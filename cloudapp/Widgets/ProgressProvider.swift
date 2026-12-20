@@ -27,7 +27,7 @@ struct ProgressProvider: TimelineProvider {
 
     private func currentEntry() -> ProgressEntry {
         let store = DataStore(seedDefaultCategories: false)
-        return ProgressEntry(date: Date(), snapshot: ProgressSnapshot(store: store, includeGoalSteps: false))
+        return ProgressEntry(date: Date(), snapshot: ProgressSnapshot(store: store))
     }
 }
 
