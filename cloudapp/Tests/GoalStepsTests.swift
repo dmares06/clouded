@@ -73,6 +73,25 @@ final class GoalStepsTests: XCTestCase {
         XCTAssertEqual(store.progress(for: goal.id).done, 1)
     }
 
+    func testTheWidgetSnapshotLeavesOutGoalSteps() throws {
+        let goal = try addGoal("Run a 10k")
+        let today = Date()
+        _ = try XCTUnwrap(store.addTodo(title: "Easy run", dueDate: today, goalID: goal.id))
+        let finishedStep = try XCTUnwrap(store.addTodo(title: "Sign up", goalID: goal.id))
+        store.toggleTodo(finishedStep)
+        _ = try XCTUnwrap(store.addTodo(title: "Call mom", dueDate: today))
+
+        let widget = ProgressSnapshot(store: store, now: today, includeGoalSteps: false)
+        XCTAssertEqual(widget.openTasks.map(\.title), ["Call mom"])
+        XCTAssertEqual(widget.dueTodayOpen, 1)
+        XCTAssertEqual(widget.completedToday, 0)
+
+        let app = ProgressSnapshot(store: store, now: today)
+        XCTAssertEqual(Set(app.openTasks.map(\.title)), ["Easy run", "Call mom"])
+        XCTAssertEqual(app.dueTodayOpen, 2)
+        XCTAssertEqual(app.completedToday, 1)
+    }
+
     func testDeletingAGoalKeepsItsStepsAsPlainTasks() throws {
         let goal = try addGoal("Dunk a basketball")
         _ = try XCTUnwrap(store.addTodo(title: "Squats", goalID: goal.id))
